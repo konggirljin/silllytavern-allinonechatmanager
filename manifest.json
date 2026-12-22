@@ -1,0 +1,10 @@
+{
+  "display_name": "一站式聊天记录管理器",
+  "loading_order": 50,
+  "requires": [],
+  "optional": [],
+  "js": "index.js",
+  "css": "style.css",
+  "author": "Chat Archive Manager",
+  "version": "0.1.0"
+}

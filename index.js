@@ -4,12 +4,19 @@ import { bareChatId, chatKey, normalizeArchive, bookmarkRecord, resolveFloor, fi
 import { renderRecap } from './recap.mjs';
 
 const ID = 'chatArchiveManager';
+const extraTags = ['snow','small_theatre','theatre','状态栏','小剧场','摘要','summary','branches','options','option'];
 const context = () => SillyTavern.getContext();
 const settings = () => {
     const store = context().extensionSettings;
     store[ID] ??= {};
     if (!Array.isArray(store[ID].favorites)) store[ID].favorites = [];
     store[ID].tags ??= 'thinking, think, thought, ecot, cot, story_prep, foundation, ws_galstatus, ws_comments, ws_todo, ws_activeworld, ws_knowledgecard, ws_writer_notes, ws_achievement, ws_user_rpg_hud, gal_data, script, style';
+    if (!store[ID].tagDefaultsUpdated) {
+        const existing = new Set(store[ID].tags.split(/[,，\s]+/).map(tag => tag.toLowerCase()));
+        store[ID].tags = [store[ID].tags, ...extraTags.filter(tag => !existing.has(tag.toLowerCase()))].filter(Boolean).join(', ');
+        store[ID].tagDefaultsUpdated = true;
+        context().saveSettingsDebounced();
+    }
     return store[ID];
 };
 const favorites = () => settings().favorites;

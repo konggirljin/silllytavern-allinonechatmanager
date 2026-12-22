@@ -61,7 +61,10 @@ async function* allArchives(signal, onFailure) {
     const snapshot = context();
     const refs = new Map();
     const active = currentRef();
-    if (active) refs.set(chatKey(active), active);
+    if (active) {
+        refs.set(chatKey(active), active);
+        yield {ref:active,messages:context().chat.slice()};
+    }
     for (const char of snapshot.characters.filter(c => c?.avatar && c.avatar !== 'none')) {
         signal.throwIfAborted();
         try {
@@ -81,6 +84,7 @@ async function* allArchives(signal, onFailure) {
         }
     }
     for (const ref of refs.values()) {
+        if (active && chatKey(active) === chatKey(ref)) continue;
         signal.throwIfAborted();
         try { yield {ref,messages:await loadChat(ref,signal)}; }
         catch (error) { if (signal.aborted) throw error; onFailure(); }
@@ -99,6 +103,7 @@ function toggleFavorite(ref, floor) {
     else favorites().push(bookmarkRecord(ref,message,floor));
     saveSettings();
     updateCrowns();
+    if (globalThis.toastr) toastr.success(existing ? '已取消收藏' : '已收藏楼层');
 }
 function removeFavorite(record) {
     const index = favorites().indexOf(record);
@@ -117,7 +122,7 @@ function updateCrowns() {
         const floor = Number(row.getAttribute('mesid'));
         let crown = menu.querySelector('.cam-crown');
         if (!crown) {
-            crown = element('button','mes_button cam-crown','👑');
+            crown = element('button','mes_button cam-crown fa-solid fa-crown');
             crown.type = 'button';
             crown.addEventListener('click', event => {
                 event.preventDefault(); event.stopPropagation();
@@ -215,8 +220,8 @@ function rowFor(record, {global = false, favorite = false, keyword = '', onRemov
     const content = element('p','cam-excerpt');
     const match = keyword && !/^#?\d+$/.test(keyword) ? record.text.toLocaleLowerCase().indexOf(keyword.toLocaleLowerCase()) : -1;
     if (match >= 0) {
-        const start = Math.max(0,match-60);
-        const end = Math.min(record.text.length,match+keyword.length+180);
+        const start = Math.max(0,match-200);
+        const end = Math.min(record.text.length,match+keyword.length+700);
         content.append((start?'…':'')+record.text.slice(start,match),
             element('mark','cam-match',record.text.slice(match,match+keyword.length)),
             record.text.slice(match+keyword.length,end)+(end<record.text.length?'…':''));
@@ -230,7 +235,32 @@ function rowFor(record, {global = false, favorite = false, keyword = '', onRemov
         finally { jump.disabled = false; }
     });
     controls.append(jump);
-    if (favorite) controls.append(button('👑',() => {removeFavorite(record); onRemove();},'cam-favorite'));
+    if (favorite) {
+        const remove = button('',() => {removeFavorite(record); onRemove();},'cam-favorite fa-solid fa-crown');
+        remove.title = '取消收藏';
+        remove.setAttribute('aria-label','取消收藏');
+        controls.append(remove);
+    }
+    const expand = button('展开',async () => {
+        if (expand.dataset.open === 'true') {
+            content.classList.remove('cam-expanded');
+            expand.dataset.open = 'false';
+            expand.textContent = '展开';
+            return;
+        }
+        expand.disabled = true;
+        try {
+            const messages = await loadChat(record.ref,signal);
+            const floor = resolveFloor(record,messages);
+            if (floor < 0) throw new Error('无法找到原楼层');
+            content.textContent = messages[floor].mes || '';
+            content.classList.add('cam-expanded');
+            expand.dataset.open = 'true';
+            expand.textContent = '收起';
+        } catch (error) { presentError(error,signal); }
+        finally { expand.disabled = false; }
+    });
+    controls.append(expand);
     row.append(meta,content,controls);
     return row;
 }
@@ -364,22 +394,39 @@ function showExport() {
 async function showStats() {
     const signal=beginView('stats','聊天回顾');
     let failed=0,count=0;
+    notice('正在读取聊天记录…');
+    const progress = element('p','cam-empty','正在准备统计，请稍候…');
+    body.append(progress);
+    const parseDate = value => {
+        try {
+            const parsed=context().timestampToMoment?.(value);
+            return parsed?.isValid?.() ? parsed.toDate() : new Date(value);
+        } catch {
+            return new Date(value);
+        }
+    };
     async function* scan() {
         for await (const archive of allArchives(signal,()=>failed++)) {
             notice('正在统计 '+(++count)+' 个聊天');
+            if (count === 1 && archive.messages.length) {
+                const preview = await calculateStats([archive],new Date(),parseDate);
+                if (!signal.aborted && preview.floors) {
+                    progress.remove();
+                    renderRecap(body,preview,{element,button,download,numberFormat,avatarFor});
+                    notice('正在统计其他聊天，当前显示已读取的聊天');
+                }
+            }
             yield archive;
         }
     }
     try {
-        const report=await calculateStats(scan(),new Date(),value=>{
-            const parsed=context().timestampToMoment?.(value);
-            return parsed?.isValid?.() ? parsed.toDate() : new Date(value);
-        });
+        const report=await calculateStats(scan(),new Date(),parseDate);
         if (signal.aborted) return;
         notice(failed?failed+' 个存档读取失败，统计为已读取存档的数据':'');
+        body.replaceChildren();
         if (!report.floors) {body.append(element('p','cam-empty','还没有可统计的聊天'));return;}
         renderRecap(body,report,{element,button,download,numberFormat,avatarFor});
-    } catch (error) {presentError(error,signal);}
+    } catch (error) { progress.remove(); presentError(error,signal); }
 }
 let scheduled=false;
 function scheduleCrowns() {
@@ -398,8 +445,18 @@ function ensureEntries() {
     }
     const settingsPanel=document.querySelector('#extensions_settings');
     if (settingsPanel && !document.querySelector('#cam-settings-entry')) {
-        const entry=button('一站式聊天记录管理器',openManager,'menu_button');
-        entry.id='cam-settings-entry';settingsPanel.append(entry);
+        const entry=element('div','inline-drawer');
+        entry.id='cam-settings-entry';
+        const toggle=element('div','inline-drawer-toggle inline-drawer-header');
+        const title=element('b','','聊天记录管理器');
+        const arrow=element('div','inline-drawer-icon fa-solid fa-circle-chevron-down down');
+        toggle.append(title,arrow);
+        const content=element('div','inline-drawer-content');
+        const open=element('button','menu_button','打开聊天记录管理器');
+        open.type='button';
+        open.addEventListener('click',openManager);
+        content.append(open);
+        entry.append(toggle,content);settingsPanel.append(entry);
     }
 }
 function init() {

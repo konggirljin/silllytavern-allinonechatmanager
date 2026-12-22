@@ -55,7 +55,7 @@ export function stripTags(text, tags) {
     const stack = [];
     let output = '';
     let last = 0;
-    const pattern = /<\s*(\/?)\s*([\w:.-]+)\b(?:[^>"']|"[^"]*"|'[^']*')*>/g;
+    const pattern = /<\s*(\/?)\s*([\p{L}\p{N}_:.-]+)(?=[\s/>])(?:[^>"']|"[^"]*"|'[^']*')*>/gu;
     for (const match of text.matchAll(pattern)) {
         if (!stack.length) output += text.slice(last, match.index);
         const name = match[2].toLowerCase();

@@ -1,0 +1,431 @@
+import { showMoreMessages } from '/script.js';
+import { openGroupById } from '/scripts/group-chats.js';
+import { bareChatId, chatKey, normalizeArchive, bookmarkRecord, resolveFloor, findFloors, exportText, calculateStats } from './data.mjs';
+import { renderRecap } from './recap.mjs';
+
+const ID = 'chatArchiveManager';
+const context = () => SillyTavern.getContext();
+const settings = () => {
+    const store = context().extensionSettings;
+    store[ID] ??= {};
+    if (!Array.isArray(store[ID].favorites)) store[ID].favorites = [];
+    store[ID].tags ??= 'thinking, think, thought, ecot, cot, story_prep, foundation, ws_galstatus, ws_comments, ws_todo, ws_activeworld, ws_knowledgecard, ws_writer_notes, ws_achievement, ws_user_rpg_hud, gal_data, script, style';
+    return store[ID];
+};
+const favorites = () => settings().favorites;
+const saveSettings = () => context().saveSettingsDebounced();
+const numberFormat = new Intl.NumberFormat('zh-CN');
+const element = (tag, cls, text) => {
+    const node = document.createElement(tag);
+    if (cls) node.className = cls;
+    if (text !== undefined) node.textContent = text;
+    return node;
+};
+function button(text, action, cls = '') {
+    const item = element('button', 'cam-button ' + cls, text);
+    item.type = 'button';
+    item.addEventListener('click', action);
+    return item;
+}
+function ownerRef(kind, owner, name, chat) {
+    return {kind, owner:String(owner), name, chat:bareChatId(chat)};
+}
+function currentRef() {
+    const ctx = context();
+    if (!ctx.chatId) return null;
+    if (ctx.groupId != null) {
+        const group = ctx.groups.find(g => String(g.id) === String(ctx.groupId));
+        return group ? ownerRef('group',group.id,group.name,ctx.chatId) : null;
+    }
+    const char = ctx.characters[ctx.characterId];
+    return char?.avatar ? ownerRef('character',char.avatar,char.name,ctx.chatId) : null;
+}
+function currentMatches(ref) {
+    const active = currentRef();
+    return active && chatKey(ref) === chatKey(active);
+}
+async function post(path, body, signal) {
+    const response = await fetch(path, {method:'POST',headers:context().getRequestHeaders(),
+        body:JSON.stringify(body),signal});
+    if (!response.ok) throw new Error('无法读取聊天存档（HTTP ' + response.status + '）');
+    return response.json();
+}
+async function loadChat(ref, signal) {
+    if (currentMatches(ref)) return context().chat.slice();
+    const data = ref.kind === 'group'
+        ? await post('/api/chats/group/get',{id:ref.chat},signal)
+        : await post('/api/chats/get',{avatar_url:ref.owner,file_name:ref.chat},signal);
+    return normalizeArchive(data);
+}
+async function* allArchives(signal, onFailure) {
+    const snapshot = context();
+    const refs = new Map();
+    const active = currentRef();
+    if (active) refs.set(chatKey(active), active);
+    for (const char of snapshot.characters.filter(c => c?.avatar && c.avatar !== 'none')) {
+        signal.throwIfAborted();
+        try {
+            const chats = await post('/api/characters/chats',{avatar_url:char.avatar},signal);
+            if (chats?.error) throw new Error('角色存档列表读取失败');
+            for (const entry of Object.values(chats ?? {})) {
+                if (!entry?.file_name) continue;
+                const ref = ownerRef('character',char.avatar,char.name,entry.file_name);
+                refs.set(chatKey(ref),ref);
+            }
+        } catch (error) { if (signal.aborted) throw error; onFailure(); }
+    }
+    for (const group of snapshot.groups ?? []) {
+        for (const chat of new Set([...(group.chats ?? []),group.chat_id].filter(Boolean))) {
+            const ref = ownerRef('group',group.id,group.name,chat);
+            refs.set(chatKey(ref),ref);
+        }
+    }
+    for (const ref of refs.values()) {
+        signal.throwIfAborted();
+        try { yield {ref,messages:await loadChat(ref,signal)}; }
+        catch (error) { if (signal.aborted) throw error; onFailure(); }
+    }
+}
+function matchingFavorite(ref, floor, messages) {
+    return favorites().find(item => chatKey(item.ref) === chatKey(ref) && resolveFloor(item,messages) === floor);
+}
+function toggleFavorite(ref, floor) {
+    if (!currentMatches(ref)) return;
+    const messages = context().chat;
+    const message = messages[floor];
+    if (!message) return;
+    const existing = matchingFavorite(ref,floor,messages);
+    if (existing) favorites().splice(favorites().indexOf(existing),1);
+    else favorites().push(bookmarkRecord(ref,message,floor));
+    saveSettings();
+    updateCrowns();
+}
+function removeFavorite(record) {
+    const index = favorites().indexOf(record);
+    if (index >= 0) favorites().splice(index,1);
+    saveSettings();
+    updateCrowns();
+}
+function updateCrowns() {
+    const ref = currentRef();
+    if (!ref) return;
+    const messages = context().chat;
+    const saved = new Set(favorites().filter(item => chatKey(item.ref) === chatKey(ref)).map(item => resolveFloor(item,messages)));
+    for (const row of document.querySelectorAll('#chat .mes[mesid]')) {
+        const menu = row.querySelector('.extraMesButtons');
+        if (!menu) continue;
+        const floor = Number(row.getAttribute('mesid'));
+        let crown = menu.querySelector('.cam-crown');
+        if (!crown) {
+            crown = element('button','mes_button cam-crown','👑');
+            crown.type = 'button';
+            crown.addEventListener('click', event => {
+                event.preventDefault(); event.stopPropagation();
+                const active = currentRef();
+                if (active) toggleFavorite(active,Number(row.getAttribute('mesid')));
+            });
+            menu.append(crown);
+        }
+        const pressed = String(saved.has(floor));
+        if (crown.getAttribute('aria-pressed') !== pressed) {
+            crown.setAttribute('aria-pressed',pressed);
+            crown.title = pressed === 'true' ? '取消收藏楼层' : '收藏楼层';
+            crown.setAttribute('aria-label',crown.title);
+        }
+    }
+}
+async function jumpTo(record, signal) {
+    const ref = record.ref;
+    let ctx = context();
+    if ((typeof ctx.isGenerating === 'function' && ctx.isGenerating()) || document.body.dataset.generating === 'true') throw new Error('请等待当前回复生成完成');
+    if (!currentMatches(ref)) {
+        if (resolveFloor(record, await loadChat(ref,signal)) < 0) throw new Error('原楼层已删除或内容已变更');
+        signal?.throwIfAborted();
+        if (ref.kind === 'character') {
+            const id = ctx.characters.findIndex(char => char.avatar === ref.owner);
+            if (id < 0) throw new Error('原角色已不存在');
+            if (String(ctx.characterId) !== String(id) || ctx.groupId != null) await ctx.selectCharacterById(String(id));
+            ctx = context();
+            if (ctx.characters[ctx.characterId]?.avatar !== ref.owner || ctx.groupId != null) throw new Error('无法切换到该角色');
+            if (!currentMatches(ref)) await ctx.openCharacterChat(ref.chat);
+        } else {
+            const group = ctx.groups.find(g => String(g.id) === ref.owner);
+            if (!group) throw new Error('原群聊已不存在');
+            if (String(ctx.groupId) !== ref.owner && !await openGroupById(group.id)) throw new Error('无法切换到该群聊');
+            if (!currentMatches(ref)) await context().openGroupChat(group.id,ref.chat);
+        }
+    }
+    if (!currentMatches(ref)) throw new Error('无法打开原聊天');
+    const floor = resolveFloor(record,context().chat);
+    if (floor < 0) throw new Error('原楼层已删除或内容已变更');
+    const selector = '#chat .mes[mesid="' + floor + '"]';
+    let row = document.querySelector(selector);
+    if (!row) {
+        const first = document.querySelector('#chat .mes[mesid]');
+        if (first) await showMoreMessages(Math.max(1,Number(first.getAttribute('mesid'))-floor));
+        row = document.querySelector(selector);
+    }
+    if (!row || !currentMatches(ref)) throw new Error('无法显示目标楼层');
+    if (dialog.open) dialog.close();
+    row.scrollIntoView({block:'center',behavior:'smooth'});
+    row.classList.add('cam-highlight');
+    setTimeout(() => row.classList.remove('cam-highlight'),1800);
+}
+
+const dialog = element('dialog','cam-dialog');
+const heading = element('h2','cam-heading','聊天记录管理器');
+const toolbar = element('div','cam-toolbar');
+const body = element('div','cam-body');
+const status = element('div','cam-status');
+status.setAttribute('role','status');
+const header = element('header','cam-header');
+header.append(heading,toolbar);
+dialog.append(header,status,body);
+document.body.append(dialog);
+let activeOperation = null;
+let savedRole = null;
+let queryValue = '';
+let searchScope = 'current';
+function beginView(name, title) {
+    activeOperation?.abort();
+    activeOperation = new AbortController();
+    heading.textContent = title;
+    toolbar.replaceChildren();
+    status.textContent = '';
+    body.replaceChildren();
+    if (name !== 'search') toolbar.append(button('返回',showSearch));
+    toolbar.append(button('×',() => dialog.close(),'cam-close'));
+    return activeOperation.signal;
+}
+function notice(text) { status.textContent = text; }
+function presentError(error, signal) {
+    if (!signal?.aborted) notice(error.message || '操作失败');
+}
+function openManager() {
+    showSearch();
+    if (!dialog.open) dialog.showModal();
+}
+dialog.addEventListener('close', () => activeOperation?.abort());
+function rowFor(record, {global = false, favorite = false, keyword = '', onRemove} = {}) {
+    const row = element('article','cam-row');
+    const meta = element('div','cam-meta');
+    meta.append(element('span','cam-floor','#'+record.floor),element('span','',record.name || record.ref.name));
+    if (record.hidden) meta.append(element('span','','👻'));
+    if (global) meta.append(element('span','cam-source',record.ref.name + ' · ' + record.ref.chat));
+    const content = element('p','cam-excerpt');
+    const match = keyword && !/^#?\d+$/.test(keyword) ? record.text.toLocaleLowerCase().indexOf(keyword.toLocaleLowerCase()) : -1;
+    if (match >= 0) {
+        const start = Math.max(0,match-60);
+        const end = Math.min(record.text.length,match+keyword.length+180);
+        content.append((start?'…':'')+record.text.slice(start,match),
+            element('mark','cam-match',record.text.slice(match,match+keyword.length)),
+            record.text.slice(match+keyword.length,end)+(end<record.text.length?'…':''));
+    } else content.textContent=record.text;
+    const controls = element('div','cam-row-actions');
+    const signal = activeOperation?.signal;
+    const jump = button('跳转', async () => {
+        jump.disabled = true;
+        try { await jumpTo(record,signal); }
+        catch (error) { presentError(error,signal); }
+        finally { jump.disabled = false; }
+    });
+    controls.append(jump);
+    if (favorite) controls.append(button('👑',() => {removeFavorite(record); onRemove();},'cam-favorite'));
+    row.append(meta,content,controls);
+    return row;
+}
+function renderResults(list, records, global, keyword) {
+    list.replaceChildren();
+    if (!records.length) { list.append(element('p','cam-empty','没有找到相关楼层')); return; }
+    let offset = 0;
+    const more = button('加载更多',appendPage);
+    function appendPage() {
+        more.remove();
+        const next = records.slice(offset,offset+100);
+        list.append(...next.map(record => rowFor(record,{global,keyword})));
+        offset += next.length;
+        if (offset < records.length) list.append(more);
+    }
+    appendPage();
+}
+function showSearch() {
+    beginView('search','聊天记录管理器');
+    toolbar.prepend(button('统计',showStats),button('查看收藏',() => {savedRole=null;showFavorites();}),button('导出聊天',showExport));
+    const form = element('form','cam-search');
+    const query = element('input','cam-input');
+    query.placeholder = '搜索关键词 / 楼层编号';
+    query.value = queryValue;
+    query.setAttribute('aria-label','搜索关键词或楼层编号');
+    const scope = element('select','cam-input cam-scope');
+    for (const [value,label] of [['current','当前聊天'],['global','全局搜索']]) {
+        const option = element('option','',label); option.value=value; scope.append(option);
+    }
+    scope.value=searchScope;
+    const submit = element('button','cam-button cam-primary','搜索'); submit.type='submit';
+    form.append(query,scope,submit);
+    const list = element('div','cam-results');
+    body.append(form,list);
+    form.addEventListener('submit', async event => {
+        event.preventDefault();
+        activeOperation?.abort();
+        activeOperation = new AbortController();
+        const signal = activeOperation.signal;
+        queryValue = query.value; searchScope = scope.value;
+        const term = queryValue.trim(), global = searchScope === 'global';
+        list.replaceChildren();
+        const records = [];
+        let failed=0, count=0;
+        try {
+            if (!global) {
+                const ref = currentRef();
+                if (!ref) throw new Error('请先打开一个聊天');
+                for (const record of findFloors(ref,context().chat,term)) records.push(record);
+            } else {
+                if (!term) throw new Error('请输入搜索关键词或楼层编号');
+                for await (const archive of allArchives(signal,() => failed++)) {
+                    for (const record of findFloors(archive.ref,archive.messages,term)) records.push(record);
+                    notice('已查找 '+(++count)+' 个聊天');
+                }
+            }
+            if (signal.aborted) return;
+            renderResults(list,records,global,term);
+            notice(records.length+' 条结果'+(failed?' · '+failed+' 个存档读取失败':''));
+        } catch (error) { presentError(error,signal); }
+    });
+}
+function roleKey(ref) { return JSON.stringify([ref.kind,ref.owner]); }
+function avatarFor(ref) {
+    if (ref.kind === 'character') return context().getThumbnailUrl('avatar',ref.owner);
+    const group = context().groups.find(g => String(g.id) === ref.owner);
+    if (group?.avatar_url) return group.avatar_url;
+    return group?.members?.[0] ? context().getThumbnailUrl('avatar',group.members[0]) : '';
+}
+function showFavorites() {
+    const grouped=new Map();
+    for (const record of favorites()) {
+        const key=roleKey(record.ref);
+        if (!grouped.has(key)) grouped.set(key,[]);
+        grouped.get(key).push(record);
+    }
+    if (savedRole && !grouped.has(savedRole)) savedRole=null;
+    const records=grouped.get(savedRole);
+    beginView('favorites',records?.[0].ref.name || '收藏');
+    if (records) {
+        toolbar.prepend(button('角色列表',() => {savedRole=null;showFavorites();}));
+        body.append(...records.map(record => rowFor(record,{global:true,favorite:true,onRemove:showFavorites})));
+        return;
+    }
+    const grid=element('div','cam-character-grid');
+    for (const [key,items] of grouped) {
+        const ref=items[0].ref;
+        const card=button('',() => {savedRole=key;showFavorites();},'cam-character');
+        const image=element('img','cam-avatar');
+        image.alt=''; image.loading='lazy';
+        const url=avatarFor(ref);
+        if (url) image.src=url;
+        card.append(image,element('span','',ref.name));
+        grid.append(card);
+    }
+    body.append(grid);
+    if (!grouped.size) body.append(element('p','cam-empty','还没有收藏'));
+}
+function download(blob,filename) {
+    const url=URL.createObjectURL(blob);
+    const link=element('a'); link.href=url; link.download=filename; link.click();
+    setTimeout(() => URL.revokeObjectURL(url),1000);
+}
+function labelFor(text,input) {
+    const label=element('label','cam-field'); label.append(element('span','',text),input); return label;
+}
+function showExport() {
+    beginView('export','导出聊天');
+    const ref=currentRef();
+    if (!ref) {notice('请先打开一个聊天');return;}
+    const messages=context().chat.slice();
+    const tags=element('input','cam-input'); tags.placeholder='thinking, status'; tags.value=settings().tags;
+    const start=element('input','cam-input'); start.type='number'; start.min='0';start.max=String(Math.max(0,messages.length-1));start.value='0';
+    const end=element('input','cam-input'); end.type='number';end.min='0';end.max=start.max;end.value=start.max;
+    const checkbox=(label,checked) => {
+        const input=element('input');input.type='checkbox';input.checked=checked;
+        const wrapper=element('label','cam-check');wrapper.append(input,document.createTextNode(label));body.append(wrapper);return input;
+    };
+    body.append(labelFor('起始楼层',start),labelFor('结束楼层',end),labelFor('过滤标签及内容（逗号分隔）',tags));
+    const contentOnly=checkbox('优先提取 <content> 正文（没有标签时保留原文）',false);
+    const hidden=checkbox('包含隐藏楼层',true), floor=checkbox('保留楼层编号',true), name=checkbox('保留角色名',true), date=checkbox('保留时间',false);
+    body.append(button('下载 TXT',() => {
+        const a=Number(start.value),b=Number(end.value);
+        if (!start.value || !end.value || !Number.isInteger(a)||!Number.isInteger(b)||a<0||b<a||b>=messages.length) {notice('请输入有效楼层范围');return;}
+        const selectedTags=tags.value.split(/[,，\s]+/).map(tag=>tag.replace(/[<>/]/g,'')).filter(Boolean);
+        settings().tags=tags.value;saveSettings();
+        const text=exportText(messages,{start:a,end:b,tags:selectedTags,contentOnly:contentOnly.checked,hidden:hidden.checked,floor:floor.checked,name:name.checked,date:date.checked});
+        download(new Blob(['\ufeff',text],{type:'text/plain;charset=utf-8'}),ref.name+'-'+ref.chat+'.txt');
+    },'cam-primary'));
+}
+async function showStats() {
+    const signal=beginView('stats','聊天回顾');
+    let failed=0,count=0;
+    async function* scan() {
+        for await (const archive of allArchives(signal,()=>failed++)) {
+            notice('正在统计 '+(++count)+' 个聊天');
+            yield archive;
+        }
+    }
+    try {
+        const report=await calculateStats(scan(),new Date(),value=>{
+            const parsed=context().timestampToMoment?.(value);
+            return parsed?.isValid?.() ? parsed.toDate() : new Date(value);
+        });
+        if (signal.aborted) return;
+        notice(failed?failed+' 个存档读取失败，统计为已读取存档的数据':'');
+        if (!report.floors) {body.append(element('p','cam-empty','还没有可统计的聊天'));return;}
+        renderRecap(body,report,{element,button,download,numberFormat,avatarFor});
+    } catch (error) {presentError(error,signal);}
+}
+let scheduled=false;
+function scheduleCrowns() {
+    if (scheduled) return;
+    scheduled=true;
+    requestAnimationFrame(()=>{scheduled=false;updateCrowns();});
+}
+function ensureEntries() {
+    const menu=document.querySelector('#extensionsMenu');
+    if (menu && !document.querySelector('#cam-menu-entry')) {
+        const item=element('div','list-group-item flex-container flexGap5 interactable','聊天记录管理器');
+        item.id='cam-menu-entry';
+        item.tabIndex=0;item.setAttribute('role','button');item.addEventListener('click',openManager);
+        item.addEventListener('keydown',event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();openManager();}});
+        menu.append(item);
+    }
+    const settingsPanel=document.querySelector('#extensions_settings');
+    if (settingsPanel && !document.querySelector('#cam-settings-entry')) {
+        const entry=button('一站式聊天记录管理器',openManager,'menu_button');
+        entry.id='cam-settings-entry';settingsPanel.append(entry);
+    }
+}
+function init() {
+    ensureEntries();
+    const chat=document.querySelector('#chat');
+    if (chat) new MutationObserver(scheduleCrowns).observe(chat,{childList:true,subtree:true});
+    const {eventSource,eventTypes}=context();
+    if (eventTypes.APP_INITIALIZED) eventSource.on(eventTypes.APP_INITIALIZED,()=>{
+        ensureEntries();scheduleCrowns();
+    });
+    for (const type of ['CHAT_CHANGED','MESSAGE_EDITED','MESSAGE_DELETED','MESSAGE_SWIPED','MORE_MESSAGES_LOADED']) {
+        if(eventTypes[type])eventSource.on(eventTypes[type],scheduleCrowns);
+    }
+    if (eventTypes.CHAT_RENAMED) eventSource.on(eventTypes.CHAT_RENAMED,event=>{
+        if (!event?.oldFileName || !event?.newFileName) return;
+        const kind=event.groupId!=null?'group':'character';
+        const owner=String(event.groupId??event.avatarId);
+        let changed=false;
+        for (const record of favorites()) {
+            if (record.ref.kind===kind && record.ref.owner===owner && record.ref.chat===bareChatId(event.oldFileName)) {
+                record.ref.chat=bareChatId(event.newFileName);changed=true;
+            }
+        }
+        if (changed) saveSettings();
+        scheduleCrowns();
+    });
+    scheduleCrowns();
+}
+init();

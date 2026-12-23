@@ -243,3 +243,21 @@
 .cam-story-fullscreen .cam-recap-canvas { animation:cam-story-in .3s ease-out; }
 @keyframes cam-story-in { from { opacity:.35; transform:translateY(8px); } to { opacity:1; transform:translateY(0); } }
 
+.cam-close { width:32px; height:32px; min-height:32px; font-size:18px; }
+.cam-back, .cam-reader-back { width:36px; min-height:36px; padding:0; font-size:21px; }
+.cam-deck { position:relative; }
+.cam-story-launch, .cam-deck > .cam-button[aria-label="下载分享图片"] { position:absolute; z-index:3; top:12px; right:12px; width:36px; height:36px; min-height:36px; padding:0; border:0; border-radius:50%; background:#24162dbb; color:#fff; font-size:20px; }
+.cam-deck > .cam-button[aria-label="下载分享图片"] { right:54px; }
+.cam-story-fullscreen { padding:0; gap:0; overflow:hidden !important; }
+.cam-story-fullscreen .cam-recap-canvas { width:auto; height:100dvh; max-width:100vw; max-height:100dvh; object-fit:contain; }
+.cam-story-fullscreen .cam-recap-nav { position:absolute; top:calc(env(safe-area-inset-top) + 10px); width:min(90vw,400px); z-index:4; }
+.cam-story-fullscreen .cam-recap-nav > .cam-button { display:none; }
+.cam-story-fullscreen .cam-recap-step { height:3px; border-radius:4px; opacity:.5; background:#fff; }
+.cam-story-fullscreen .cam-recap-step.active { opacity:1; }
+.cam-story-fullscreen .cam-story-close { display:none; }
+.cam-story-fullscreen > .cam-button[aria-label="下载分享图片"] { top:calc(env(safe-area-inset-top) + 20px); right:12px; }
+.cam-story-quiz { z-index:5; }
+.cam-quiz-feedback { color:white; background:#281831e8; border-radius:12px; padding:10px 14px; margin:0; }
+.cam-quiz-continue { background:#fff5de; color:#291730; }
+@media(prefers-reduced-motion:reduce) { .cam-story-fullscreen .cam-recap-canvas { animation:none; } }
+

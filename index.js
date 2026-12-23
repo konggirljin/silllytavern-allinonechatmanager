@@ -296,7 +296,7 @@ function beginView(name, title) {
     toolbar.replaceChildren();
     status.textContent = '';
     body.replaceChildren();
-    if (name !== 'search') toolbar.append(button('←',showSearch,'cam-back'));
+    if (name !== 'search') toolbar.append(button('‹',showSearch,'cam-back'));
     toolbar.append(button('×',closeManager,'cam-close'));
     return activeOperation.signal;
 }
@@ -356,12 +356,16 @@ reader.setAttribute('aria-modal','false');
 reader.setAttribute('aria-labelledby','cam-reader-title');
 document.body.append(reader);
 let readerOperation = null;
+let readerHistory = false;
 function closeReader() {
+    if (readerHistory && history.state?.camReader) { readerHistory=false; history.back(); }
+    else readerHistory=false;
     readerOperation?.abort();
     if (typeof reader.hidePopover==='function' && reader.matches(':popover-open')) reader.hidePopover();
     reader.hidden=true;
     reader.style.removeProperty('display');
 }
+window.addEventListener('popstate',()=>{ if (readerHistory && !reader.hidden) { readerHistory=false; closeReader(); } });
 function floorTitle(record) {
     return '#'+record.floor+' '+(record.name || record.ref.name);
 }
@@ -376,6 +380,8 @@ async function openReader(record,{keyword='',favorite=false}={}) {
     const controller=new AbortController();
     readerOperation=controller;
     const signal=controller.signal;
+    history.pushState({...history.state,camReader:true},'');
+    readerHistory=true;
     const header=element('header','cam-reader-header');
     const heading=element('h2','cam-heading',favoriteTitle(record));
     heading.id='cam-reader-title';
@@ -389,7 +395,7 @@ async function openReader(record,{keyword='',favorite=false}={}) {
         catch(error) { if (!signal.aborted) feedback.textContent=error.message || '跳转失败'; }
         finally {jump.disabled=false;}
     });
-    actions.append(jump,button('←',closeReader,'cam-reader-back'));
+    actions.append(jump,button('‹',closeReader,'cam-reader-back'));
     if (favorite) {
         const remove=button('取消收藏',()=>{
             removeFavorite(record);
@@ -764,7 +770,7 @@ function showStats() {
         notice(failed?failed+' 个存档读取失败，统计为已读取存档的数据':'');
         body.replaceChildren();
         if (!report.floors) {body.append(element('p','cam-empty','还没有可统计的聊天'));return;}
-        renderRecap(body,report,{element,button,download,numberFormat,avatarFor,photoFor:recapPhotoFor,selectedOwner});
+        renderRecap(body,report,{element,button,download,numberFormat,avatarFor,photoFor:recapPhotoFor,selectedOwner,signal});
     } catch (error) { progress.remove(); presentError(error,signal); }
     }
 }

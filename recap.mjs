@@ -1,13 +1,13 @@
-const WIDTH=900, HEIGHT=1200;
+const WIDTH=900, HEIGHT=1600;
 const themes = {
-    paper: {background:'#f5eee2', ink:'#292b25', accent:'#ad6548', soft:'#e4d2b9'},
-    olive: {background:'#e6ead9', ink:'#283d31', accent:'#5a765b', soft:'#bac9ac'},
-    night: {background:'#222d3d', ink:'#f6ebdb', accent:'#e8b98b', soft:'#435468'},
-    peach: {background:'#f3d9cb', ink:'#603b34', accent:'#ac6555', soft:'#e2ad9b'},
-    ink: {background:'#303a34', ink:'#f7f0de', accent:'#dfb77b', soft:'#516052'},
+    paper: {background:'#ffb4cf', ink:'#33143e', accent:'#eb205f', soft:'#f6f773'},
+    olive: {background:'#dcfb74', ink:'#242345', accent:'#ff638a', soft:'#8964f6'},
+    night: {background:'#25153e', ink:'#fff3e4', accent:'#ff70b7', soft:'#b6a2ff'},
+    peach: {background:'#ff6b87', ink:'#361c48', accent:'#fff5cd', soft:'#9b70ff'},
+    ink: {background:'#5831c7', ink:'#fff5d6', accent:'#dffb72', soft:'#ff91bd'},
 };
 const sans='"Microsoft YaHei UI","PingFang SC",Arial,sans-serif';
-const serif='Georgia,"Songti SC","Noto Serif SC",serif';
+const display='"Arial Black","Microsoft YaHei UI","PingFang SC",Arial,sans-serif';
 
 function drawCard(canvas, slide, getPhoto) {
     const theme=themes[slide.theme] || themes.paper;
@@ -34,6 +34,55 @@ function drawCard(canvas, slide, getPhoto) {
             ctx.fill();
         } else ctx.fillRect(x,y,w,h);
     }
+    function heading(value,size=96,maxWidth=780) {
+        const lines=[];
+        let line='';
+        ctx.font='900 '+size+'px '+display;
+        for (const char of String(value)) {
+            if (line && ctx.measureText(line+char).width>maxWidth) {
+                lines.push(line);
+                line=char;
+            } else line+=char;
+        }
+        if (line) lines.push(line);
+        lines.slice(0,2).forEach((part,i)=>text(part,60,140+i*(size+15),size,{font:display,weight:900,width:maxWidth}));
+    }
+    function heart(x,y,size,fill,stroke=null,strokeWidth=12) {
+        ctx.save();
+        ctx.translate(x,y);
+        ctx.scale(size,size);
+        ctx.beginPath();
+        ctx.moveTo(0,.48);
+        ctx.bezierCurveTo(-.14,.27,-.58,.06,-.58,-.23);
+        ctx.bezierCurveTo(-.58,-.58,-.18,-.68,0,-.35);
+        ctx.bezierCurveTo(.18,-.68,.58,-.58,.58,-.23);
+        ctx.bezierCurveTo(.58,.06,.14,.27,0,.48);
+        ctx.closePath();
+        if (fill) {ctx.fillStyle=fill;ctx.fill();}
+        if (stroke) {ctx.strokeStyle=stroke;ctx.lineWidth=strokeWidth/size;ctx.stroke();}
+        ctx.restore();
+    }
+    function sparkle(x,y,size,color) {
+        ctx.beginPath();
+        ctx.moveTo(x,y-size);
+        ctx.quadraticCurveTo(x+size*.13,y-size*.13,x+size,y);
+        ctx.quadraticCurveTo(x+size*.13,y+size*.13,x,y+size);
+        ctx.quadraticCurveTo(x-size*.13,y+size*.13,x-size,y);
+        ctx.quadraticCurveTo(x-size*.13,y-size*.13,x,y-size);
+        ctx.fillStyle=color;
+        ctx.fill();
+    }
+    function ribbon(startY,endY,width,color) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.moveTo(-180,startY);
+        ctx.bezierCurveTo(140,startY-350,540,endY+300,1080,endY);
+        ctx.strokeStyle=color;
+        ctx.lineWidth=width;
+        ctx.lineCap='round';
+        ctx.stroke();
+        ctx.restore();
+    }
     function photo(ref,x,y,w,h,full=false) {
         const image=getPhoto(ref,full);
         rect(x,y,w,h,soft,4);
@@ -42,97 +91,128 @@ function drawCard(canvas, slide, getPhoto) {
             const sw=w/scale, sh=h/scale;
             ctx.drawImage(image,(image.naturalWidth-sw)/2,(image.naturalHeight-sh)*(full ? .3 : .5),sw,sh,x,y,w,h);
         } else {
-            text(String(ref?.name || '?').slice(0,1),x+w/2,y+h*.62,Math.min(w,h)*.45,{font:serif,color:accent,width:w*.8,align:'center'});
+            text(String(ref?.name || '?').slice(0,1),x+w/2,y+h*.62,Math.min(w,h)*.45,{font:display,color:ink,width:w*.8,align:'center'});
         }
     }
     function footer() {
-        rect(60,1090,780,2,accent);
-        text(slide.note,60,1151,28,{color:ink,width:780});
-    }
-    function heading() {
-        text(slide.title,60,119,54,{weight:700,width:780});
+        rect(0,1450,900,150,background);
+        heart(80,1528,48,accent);
+        text(slide.note,128,1541,32,{color:ink,width:710,weight:550});
     }
     function drawMetricArt() {
         if (slide.motif==='clock') {
-            const cx=450,cy=785,r=210;
+            ribbon(930,1230,220,soft);
+            const cx=450,cy=1120,r=242;
+            rect(150,820,600,600,background,300);
             for(let hour=0;hour<24;hour++) {
                 const angle=hour*Math.PI/12-Math.PI/2;
                 ctx.beginPath();
                 ctx.arc(cx,cy,r,angle-.081,angle+.081);
                 ctx.strokeStyle=hour===slide.hour ? accent : soft;
-                ctx.lineWidth=hour===slide.hour ? 42 : 24;
+                ctx.lineWidth=hour===slide.hour ? 48 : 24;
                 ctx.lineCap='round';ctx.stroke();
             }
-            text(String(slide.hour).padStart(2,'0'),cx,cy+45,128,{font:serif,weight:700,width:240,align:'center'});
+            text(String(slide.hour).padStart(2,'0'),cx,cy+62,172,{font:display,weight:900,width:330,align:'center'});
         } else if (slide.motif==='calendar') {
+            ribbon(1150,950,160,soft);
             const total=Math.min(35,slide.amount || 0);
             for(let day=0;day<35;day++) {
-                const x=135+(day%7)*92,y=600+Math.floor(day/7)*86;
-                rect(x,y,68,64,day<total?accent:soft,12);
+                const x=126+(day%7)*108,y=890+Math.floor(day/7)*104;
+                heart(x,y,68,day<total?accent:null,day<total?null:ink,5);
             }
         } else if (slide.motif==='books') {
-            // Three book spines form an editorial illustration of the recorded text.
-            for (const [x,y,w,h,color] of [[104,630,190,390,accent],[304,702,212,318,soft],[526,580,220,440,ink]]) {
-                rect(x,y,w,h,color,12);
-                rect(x+20,y+28,w-40,4,background);
-                rect(x+20,y+h-38,w-40,4,background);
-                rect(x+20,y+42,4,h-90,background);
-            }
+            ribbon(1120,1000,200,soft);
+            heart(450,1150,560,accent);
+            heart(450,1150,405,background);
+            heart(450,1150,270,ink);
+            heart(450,1150,148,soft);
+            sparkle(133,935,72,ink);
+            sparkle(756,1350,90,soft);
         } else {
-            // Overlapping message panels echo the structure of a conversation.
-            rect(100,594,620,155,soft,22);
-            rect(175,770,625,155,accent,22);
-            for(const [x,y,w,color] of [[130,645,440,ink],[130,681,310,ink],[204,821,450,background],[204,857,330,background]]) {
-                rect(x,y,w,7,color,3);
-            }
+            ribbon(1000,1240,175,soft);
+            ctx.save();
+            ctx.translate(380,1060);
+            ctx.rotate(-.15);
+            rect(-290,-150,580,300,ink,115);
+            heart(0,15,150,accent);
+            ctx.restore();
+            ctx.save();
+            ctx.translate(540,1240);
+            ctx.rotate(.12);
+            rect(-225,-112,450,224,accent,100);
+            heart(0,0,110,ink);
+            ctx.restore();
+            sparkle(140,1280,66,ink);
         }
     }
     if (slide.layout==='portrait') {
-        // A full-size rectangular photograph gives the character its own cover.
-        photo(slide.ref,30,30,840,650,true);
-        rect(60,716,100,5,accent);
-        text(slide.title,60,784,38,{weight:650});
-        text(slide.value,60,892,106,{weight:750,width:780,font:serif});
-        text(slide.unit,60,960,48,{weight:650,color:accent,width:780});
-        text(slide.detail,60,1023,31,{width:780});
+        ribbon(550,890,205,soft);
+        ribbon(865,420,88,accent);
+        heading(slide.title,76);
+        ctx.save();
+        ctx.translate(450,660);
+        ctx.rotate(-.075);
+        rect(-323,-370,670,780,ink,20);
+        rect(-335,-385,670,780,accent,20);
+        photo(slide.ref,-314,-364,628,738,true);
+        ctx.restore();
+        heart(768,1000,155,accent,ink,8);
+        sparkle(118,1055,65,soft);
+        text(slide.value,60,1170,113,{weight:900,width:780,font:display});
+        text(slide.unit,60,1290,74,{weight:900,color:slide.theme==='night'||slide.theme==='ink'?accent:ink,width:780,font:display});
+        text(slide.detail,60,1365,34,{width:780,weight:600});
         footer();
     } else if (slide.layout==='ranking') {
-        heading();
-        text(slide.value,60,185,36,{color:accent,weight:700});
+        heading(slide.title,86);
+        text(slide.detail,60,201,28,{weight:650,width:780});
+        text(slide.value,52,360,200,{color:ink,font:display,weight:900,width:780});
+        heart(790,262,110,accent,ink,7);
         const entries=slide.entries;
-        const rowHeight=entries.length>3?150:238;
-        const imageSize=entries.length>3?98:168;
+        const rowHeight=entries.length>3?190:298;
+        const imageSize=entries.length>3?133:218;
         entries.forEach((entry,i)=>{
-            const y=235+i*rowHeight;
-            rect(60,y+rowHeight-18,780,2,soft);
-            text(String(i+1).padStart(2,'0'),60,y+58,44,{font:serif,color:accent,weight:700,width:70});
-            photo(entry.ref,145,y+5,imageSize,imageSize);
-            const nameX=145+imageSize+25;
-            text(entry.ref.name,nameX,y+43,38,{weight:700,width:840-nameX});
-            text(entry.label,nameX,y+86,30,{width:840-nameX,color:accent,weight:650});
-            const barWidth=840-nameX;
-            rect(nameX,y+105,barWidth,10,soft,5);
-            rect(nameX,y+105,barWidth*entry.ratio,10,accent,5);
+            const y=405+i*rowHeight;
+            rect(43,y,814,rowHeight-15,i===0?accent:soft,32);
+            const rowInk=i===0&&slide.theme==='paper'?'#fff3f3':(slide.theme==='ink'?'#301b45':ink);
+            text(String(i+1),65,y+rowHeight*.58,99,{font:display,color:rowInk,weight:900,width:95});
+            photo(entry.ref,162,y+17,imageSize,imageSize);
+            const nameX=162+imageSize+22;
+            text(entry.ref.name,nameX,y+67,53,{font:display,weight:900,width:829-nameX,color:rowInk});
+            text(entry.label,nameX,y+122,35,{width:829-nameX,color:rowInk,weight:650});
+            if (i===0 && entries.length<=3) heart(789,y+rowHeight-72,52,rowInk);
         });
         footer();
     } else if (slide.layout==='summary') {
-        heading();
-        text(slide.detail,60,179,31,{color:accent,weight:600});
-        slide.metrics.forEach(([label,value],index)=>{
-            const x=60+(index%2)*398;
-            const y=250+Math.floor(index/2)*370;
-            rect(x,y,382,345,index===0?accent:soft,18);
-            const color=index===0?background:ink;
-            text(label,x+26,y+69,32,{color,weight:600,width:330});
-            text(value,x+26,y+205,82,{color,font:serif,weight:700,width:330});
+        heading(slide.title,88);
+        text(slide.detail,60,275,38,{weight:650});
+        rect(45,325,810,285,ink,38);
+        text(slide.metrics[0][0],82,385,37,{color:accent,weight:700});
+        text(slide.metrics[0][1],77,547,157,{color:accent,font:display,weight:900,width:720});
+        slide.metrics.slice(1).forEach(([label,value],i)=>{
+            const y=635+i*137;
+            rect(45,y,810,116,i%2?soft:accent,30);
+            text(label,78,y+72,40,{color:ink,weight:700,width:290});
+            text(value,817,y+82,81,{color:ink,align:'right',font:display,weight:900,width:375});
         });
+        ribbon(1220,1300,220,soft);
+        if (slide.entries) {
+            slide.entries.forEach((entry,i)=>{
+                const x=slide.entries.length===1?450:160+i*290;
+                ctx.save();
+                ctx.translate(x,1230);
+                ctx.rotate((i-1)*.09);
+                rect(-118,-119,236,238,ink,12);
+                photo(entry.ref,-105,-106,210,210);
+                ctx.restore();
+                if (slide.entries.length>1) text(entry.ref.name,x,1410,27,{weight:650,width:245,align:'center'});
+            });
+        } else heart(450,1250,320,ink);
         footer();
     } else {
-        heading();
-        rect(60,166,110,5,accent);
-        text(slide.value,53,365,176,{font:serif,weight:700,width:795});
-        text(slide.unit,60,451,56,{color:accent,weight:700});
-        text(slide.detail,60,516,34,{weight:500});
+        heading(slide.title);
+        text(slide.value,40,580,250,{font:display,weight:900,width:820});
+        text(slide.unit,60,705,94,{color:ink,font:display,weight:900,width:780});
+        text(slide.detail,60,793,38,{weight:650,width:780});
         drawMetricArt();
         footer();
     }
@@ -147,14 +227,14 @@ export function renderRecap(container, report, ui) {
     const bestDays=[...report.owners].sort((a,b)=>b.days-a.days)[0];
     const [words,wordUnit]=wordUnits(report.words);
     const [bestValue,bestUnit]=wordUnits(bestWords.words);
-    const wordSlide={layout:'metric',theme:'paper',motif:'books',title:'你的故事已经写了',value:words,unit:wordUnit,detail:'约 '+(report.words/100000).toFixed(1)+' 本十万字小说',note:'一字一句，都是属于你的故事。'};
-    const longestSlide={layout:'metric',theme:'olive',title:'最长的一次聊天',value:fmt(report.longest.floors),unit:'楼',detail:report.longest.ref.name,note:'下一楼，永远还有新的故事。'};
+    const wordSlide={layout:'metric',theme:'paper',motif:'books',title:'你把心动写成了',value:words,unit:wordUnit,detail:'约 '+(report.words/100000).toFixed(1)+' 本十万字小说',note:'如果喜欢可以写成书，这就是你的恋爱故事。'};
+    const longestSlide={layout:'metric',theme:'olive',title:'舍不得结束的故事',value:fmt(report.longest.floors),unit:'楼',detail:'最长聊天 · '+report.longest.ref.name,note:'还想和 TA 多待一会儿。'};
     const habits=[];
-    if (report.longestStreak) habits.push({layout:'metric',theme:'peach',motif:'calendar',amount:report.longestStreak,title:'连续聊天的最高纪录',value:fmt(report.longestStreak),unit:'天',detail:'连续活跃天数',note:'把喜欢变成日常。'});
+    if (report.longestStreak) habits.push({layout:'metric',theme:'peach',motif:'calendar',amount:report.longestStreak,title:'想见 TA 的那些日子',value:fmt(report.longestStreak),unit:'天',detail:'最长连续聊天天数',note:'喜欢是一次次赴约，也是一日日的陪伴。'});
     if (report.mostActiveHour !== null) {
         const hour=report.mostActiveHour;
         const time=h=>String(h).padStart(2,'0')+':00';
-        habits.push({layout:'metric',theme:'night',motif:'clock',hour,title:'你最常出现的时段',value:time(hour),unit:'— '+time((hour+1)%24),detail:'聊天高峰时段',note:'故事总有最热闹的时间。'});
+        habits.push({layout:'metric',theme:'night',motif:'clock',hour,title:'你的心动时刻',value:time(hour),unit:'— '+time((hour+1)%24),detail:'你最常聊天的时段',note:'总有一个时刻，只想留给喜欢的角色。'});
     }
     const ranked=[...report.owners].sort((a,b)=>b.words-a.words);
     const summaryMetrics=[['聊天字数',words+' '+wordUnit],['总楼层',fmt(report.floors)],['聊天存档',fmt(report.chats)],['聊天对象',fmt(report.owners.length)]];
@@ -163,26 +243,26 @@ export function renderRecap(container, report, ui) {
         const character=ranked[0];
         summaryMetrics[3]=['相伴天数',character.days?fmt(character.days):'—'];
         slides=[
-            {layout:'portrait',theme:'paper',title:'与你相伴的故事',value:character.ref.name,unit:'共 '+fmt(report.floors)+' 楼',detail:fmt(report.chats)+' 个聊天存档',note:'每一段对话都值得珍藏。',ref:character.ref},
+            {layout:'portrait',theme:'paper',title:'与你的每一次相遇',value:character.ref.name,unit:'共 '+fmt(report.floors)+' 楼',detail:fmt(report.chats)+' 个聊天存档',note:'在无数故事里，我又遇见了你。',ref:character.ref},
             wordSlide,
             {...longestSlide,detail:'你们最长的一份聊天存档'},
-            ...(character.days ? [{layout:'metric',theme:'ink',title:'从相遇到今天',value:fmt(character.days),unit:'天',detail:'相伴的日子',note:'时间记得每一次重逢。'}] : []),
+            ...(character.days ? [{layout:'metric',theme:'ink',title:'从初见到今天',value:fmt(character.days),unit:'天',detail:'相伴的日子',note:'如果还能重来一次，也想和你相遇。'}] : []),
             ...habits,
-            {layout:'summary',theme:'peach',title:'我们的聊天小结',detail:character.ref.name,metrics:summaryMetrics,note:'属于你们的故事，未完待续。'}
+            {layout:'summary',theme:'peach',title:'我们的心动纪念册',detail:character.ref.name,metrics:summaryMetrics,entries:[{ref:character.ref}],note:'很喜欢你，下一次故事里也请多指教。'}
         ];
     } else {
         slides=[
             wordSlide,
-            {layout:'portrait',theme:'night',title:'聊天字数第一名',value:bestWords.ref.name,unit:bestValue+' '+bestUnit,detail:'最聊得来的人',note:'有些话题，总也聊不完。',ref:bestWords.ref},
+            {layout:'portrait',theme:'night',title:'是谁偷走了你的心？',value:bestWords.ref.name,unit:bestValue+' '+bestUnit,detail:'与你聊天字数最多的角色',note:'原来所有说不完的话，都是偏爱。',ref:bestWords.ref},
             longestSlide,
-            ...(bestDays.days?[{layout:'portrait',theme:'olive',title:'相伴最久的角色',value:bestDays.ref.name,unit:fmt(bestDays.days)+' 天',detail:'相遇以来的日子',note:'时间记得每一次重逢。',ref:bestDays.ref}]:[]),
+            ...(bestDays.days?[{layout:'portrait',theme:'olive',title:'陪你走过最久的人',value:bestDays.ref.name,unit:fmt(bestDays.days)+' 天',detail:'从第一次聊天到今天',note:'时间记得每一次心动和重逢。',ref:bestDays.ref}]:[]),
             ...habits
         ];
         for (const size of [3,5]) {
             if (ranked.length < 2 || (size===5 && ranked.length<=3)) continue;
-            slides.push({layout:'ranking',theme:size===3?'paper':'ink',title:'聊天字数排行榜',value:'TOP '+Math.min(size,ranked.length),detail:'按聊天字数排序',entries:ranked.slice(0,size).map(item=>({ref:item.ref,label:wordUnits(item.words).join(' '),ratio:bestWords.words?item.words/bestWords.words:0})),note:'每个名字都有一段故事。'});
+            slides.push({layout:'ranking',theme:size===3?'paper':'ink',title:'你的心动名单',value:'TOP '+Math.min(size,ranked.length),detail:'按聊天字数排序',entries:ranked.slice(0,size).map(item=>({ref:item.ref,label:wordUnits(item.words).join(' ')})),note:'有些人，只在故事里相遇，却值得一再想念。'});
         }
-        slides.push({layout:'summary',theme:'peach',title:'你的聊天故事',detail:'全部聊天记录',metrics:summaryMetrics,note:'这些故事，都属于你。'});
+        slides.push({layout:'summary',theme:'peach',title:'你的心动纪念册',detail:'全部聊天记录',metrics:summaryMetrics,entries:ranked.slice(0,3).map(item=>({ref:item.ref})),note:'你的故事还没结束，下一次心动见。'});
     }
     const totals=element('div','cam-totals');
     for (const [value,label] of [[words+' '+wordUnit,'总聊天字数'],[fmt(report.floors),'总楼层'],[fmt(report.chats),'聊天存档'],[report.owners.length,'聊天对象']]) {

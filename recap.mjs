@@ -4,7 +4,7 @@ const palettes = [
     ['#e9d4fd','#443458','#a97fce'], ['#17293e','#ebf5f3','#8edac9']
 ];
 
-function drawCard(canvas, slide, index, count) {
+function drawCard(canvas, slide, index, count, portrait) {
     const [background, ink, accent] = palettes[index % palettes.length];
     const ctx = canvas.getContext('2d');
     ctx.fillStyle = background;
@@ -39,32 +39,39 @@ function drawCard(canvas, slide, index, count) {
         }
     }
     ctx.restore();
+    if (portrait) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(640,700,150,0,Math.PI*2);
+        ctx.clip();
+        const scale=Math.max(300/portrait.naturalWidth,300/portrait.naturalHeight);
+        ctx.drawImage(portrait,490,550,portrait.naturalWidth*scale,portrait.naturalHeight*scale);
+        ctx.restore();
+    }
     function write(text,x,y,size,weight=500,maxWidth=728) {
         ctx.fillStyle=ink;
         ctx.font=weight+' '+size+'px "Microsoft YaHei UI", "PingFang SC", sans-serif';
         ctx.fillText(text,x,y,maxWidth);
     }
-    write('我的聊天回顾',56,76,29,650);
-    ctx.fillStyle=ink;
-    ctx.fillRect(56,104,728,2);
-    write(slide.title,56,198,42,650);
-    write(slide.value,48,345,132,800);
-    write(slide.unit,56,422,49,650);
-    write(slide.detail,56,491,32,600);
+    write(slide.title,56,100,42,650);
+    write(slide.value,48,260,132,800);
+    write(slide.unit,56,332,49,650);
+    write(slide.detail,56,402,32,600);
+    if (slide.lines) slide.lines.forEach((line,i)=>write(line,56,485+i*72,35,650,470));
     write(slide.note,56,904,28,550);
     write(String(index+1).padStart(2,'0')+' / '+String(count).padStart(2,'0'),690,944,20,550);
     canvas.setAttribute('aria-label',[slide.title,slide.value,slide.unit,slide.detail].join('，'));
 }
 
 export function renderRecap(container, report, ui) {
-    const {element,button,download,numberFormat,avatarFor}=ui;
+    const {element,button,download,numberFormat,avatarFor,selectedOwner}=ui;
     const fmt=number=>numberFormat.format(number);
     const wordUnits=number=>number>=10000 ? [(number/10000).toFixed(1),'万字'] : [fmt(number),'字'];
     const bestWords=[...report.owners].sort((a,b)=>b.words-a.words)[0];
     const bestDays=[...report.owners].sort((a,b)=>b.days-a.days)[0];
     const [words,wordUnit]=wordUnits(report.words);
     const [bestValue,bestUnit]=wordUnits(bestWords.words);
-    const slides=[
+    let slides=[
         {title:'你的故事，已经写了',value:words,unit:wordUnit,detail:'约 '+(report.words/100000).toFixed(1)+' 本十万字小说',note:'一字一句，都是属于你的故事。'},
         {title:'最聊得来的人',value:bestWords.ref.name,unit:bestValue+' '+bestUnit,detail:'聊天字数第一名',note:'有些话题，总也聊不完。',ref:bestWords.ref},
         {title:'最长的一次聊天',value:fmt(report.longest.floors),unit:'楼',detail:report.longest.ref.name,note:'下一楼，永远还有新的故事。',ref:report.longest.ref},
@@ -75,6 +82,23 @@ export function renderRecap(container, report, ui) {
         const hour=report.mostActiveHour;
         const time=h=>String(h).padStart(2,'0')+':00';
         slides.push({title:'你最常出现的时段',value:time(hour),unit:'— '+time((hour+1)%24),detail:'聊天高峰时段',note:'故事总有最热闹的时间。'});
+    }
+    const ranked=[...report.owners].sort((a,b)=>b.words-a.words);
+    if (selectedOwner) {
+        const character=ranked[0];
+        slides=[
+            {title:'你和 '+character.ref.name+' 的故事',value:words,unit:wordUnit,detail:'共 '+fmt(report.floors)+' 楼 · '+fmt(report.chats)+' 个聊天',note:'每一段对话都值得珍藏。',ref:character.ref},
+            {title:'最长的一次聊天',value:fmt(report.longest.floors),unit:'楼',detail:'你们的故事还在继续',note:'下一楼，又会发生什么？',ref:character.ref},
+            ...(character.days ? [{title:'从相遇到今天',value:fmt(character.days),unit:'天',detail:'相伴的日子',note:'时间记得每一次重逢。',ref:character.ref}] : []),
+            ...slides.filter(slide=>slide.title==='连续聊天的最高纪录'||slide.title==='你最常出现的时段'),
+            {title:'我们的聊天小结',value:fmt(report.floors),unit:'楼故事',detail:words+' '+wordUnit+' · '+fmt(report.chats)+' 个聊天',note:'属于你们的故事，未完待续。',ref:character.ref}
+        ];
+    } else {
+        for (const size of [3,5]) {
+            if (ranked.length < 2) continue;
+            slides.push({title:'聊天字数排行榜',value:'TOP '+Math.min(size,ranked.length),unit:'最常聊天的角色',detail:'按聊天字数排序',lines:ranked.slice(0,size).map((item,i)=>(i+1)+'. '+item.ref.name+'  '+wordUnits(item.words).join(' ')),note:'每个名字都有一段故事。',ref:ranked[0].ref});
+        }
+        slides.push({title:'你的聊天故事',value:words,unit:wordUnit,detail:fmt(report.floors)+' 楼 · '+fmt(report.chats)+' 个聊天',lines:['聊天对象  '+fmt(report.owners.length),'最长聊天  '+fmt(report.longest.floors)+' 楼'],note:'这些故事，都属于你。'});
     }
     const totals=element('div','cam-totals');
     for (const [value,label] of [[words+' '+wordUnit,'总聊天字数'],[fmt(report.floors),'总楼层'],[fmt(report.chats),'聊天存档'],[report.owners.length,'聊天对象']]) {
@@ -88,6 +112,7 @@ export function renderRecap(container, report, ui) {
     const navigation=element('div','cam-recap-nav');
     const progress=element('div','cam-recap-progress');
     let index=0;
+    const portraits=new Map();
     const previous=button('‹',()=>{index=Math.max(0,index-1);update();});
     previous.setAttribute('aria-label','上一页');
     const next=button('›',()=>{index=Math.min(slides.length-1,index+1);update();});
@@ -98,7 +123,15 @@ export function renderRecap(container, report, ui) {
     },'image/png'));
     deck.append(navigation,canvas,save);
     function update() {
-        drawCard(canvas,slides[index],index,slides.length);
+        const slide=slides[index];
+        const url=slide.ref ? avatarFor(slide.ref) : '';
+        drawCard(canvas,slide,index,slides.length,portraits.get(url));
+        if (url && !portraits.has(url)) {
+            portraits.set(url,null);
+            const image=new Image();
+            image.onload=()=>{portraits.set(url,image); if (slides[index]===slide) drawCard(canvas,slide,index,slides.length,image);};
+            image.src=url;
+        }
         previous.disabled=index===0;next.disabled=index===slides.length-1;
         progress.replaceChildren(...slides.map((slide,position)=>{
             const tab=button('',()=>{index=position;update();},'cam-recap-step'+(position===index?' active':''));
@@ -134,6 +167,7 @@ export function renderRecap(container, report, ui) {
     }
     selector.addEventListener('change',updateRanking);
     updateRanking();
-    layout.append(deck,rankings);
+    layout.append(deck);
+    if (!selectedOwner) layout.append(rankings);
     container.append(totals,layout);
 }

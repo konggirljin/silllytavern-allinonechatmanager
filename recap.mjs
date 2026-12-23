@@ -236,6 +236,8 @@ export function renderRecap(container, report, ui) {
         const time=h=>String(h).padStart(2,'0')+':00';
         habits.push({layout:'metric',theme:'night',motif:'clock',hour,title:'最常赴约的时刻',value:time(hour),unit:'— '+time((hour+1)%24),detail:'你最常聊天的时段',note:'这个时刻，最常迎来新的剧情。'});
     }
+    if (report.activeDays) habits.push({layout:'metric',theme:'olive',title:'在多少天里聊过天？',value:fmt(report.activeDays),unit:'天',detail:'有聊天记录的不同日期',note:'这些日子里，都留下过你们的对话。'});
+    if (report.chats) habits.push({layout:'metric',theme:'ink',title:'平均每段故事有多长？',value:fmt(Math.round(report.floors/report.chats)),unit:'楼',detail:'每个聊天存档的平均楼层数',note:'每一段故事，都有自己的节奏。'});
     const ranked=[...report.owners].sort((a,b)=>b.words-a.words);
     const summaryMetrics=[['聊天字数',words+' '+wordUnit],['总楼层',fmt(report.floors)],['聊天存档',fmt(report.chats)],['聊天对象',fmt(report.owners.length)]];
     let slides;
@@ -283,6 +285,8 @@ export function renderRecap(container, report, ui) {
     const progress=element('div','cam-recap-progress');
     let index=0;
     let guessed=false;
+    let quizAnswer=null;
+    let storyHistory=false;
     const quiz=element('div','cam-story-quiz');
     const portraits=new Map();
     const previous=button('‹',()=>{index=Math.max(0,index-1);update();});
@@ -290,7 +294,7 @@ export function renderRecap(container, report, ui) {
     const next=button('›',()=>{if (slides[index].quiz && !guessed) return; index=Math.min(slides.length-1,index+1);update();});
     next.setAttribute('aria-label','下一页');
     navigation.append(previous,progress,next);
-    const save=button('保存分享图',()=>{
+    const save=button('⇩',()=>{
         const page=index+1;
         try {
             canvas.toBlob(blob=>{
@@ -300,8 +304,12 @@ export function renderRecap(container, report, ui) {
             globalThis.toastr?.error?.('无法保存分享图');
         }
     });
-    const launch=button('全屏回顾',()=>{
-        index=0; guessed=false; update();
+    save.setAttribute('aria-label','下载分享图片');
+    save.title='下载分享图片';
+    const launch=button('⛶',()=>{
+        index=0; guessed=false; quizAnswer=null; update();
+        history.pushState({...history.state,camRecap:true},'');
+        storyHistory=true;
         deck.classList.add('cam-story-fullscreen');
         if (typeof deck.showPopover === 'function') {
             deck.setAttribute('popover','manual');
@@ -310,12 +318,19 @@ export function renderRecap(container, report, ui) {
         closeStory.hidden=false;
         canvas.focus();
     },'cam-primary cam-story-launch');
+    launch.setAttribute('aria-label','全屏查看回顾');
+    launch.title='全屏查看回顾';
     const closeStory=button('×',()=>{
         if (deck.matches(':popover-open')) deck.hidePopover();
         deck.removeAttribute('popover');
         deck.classList.remove('cam-story-fullscreen');
         closeStory.hidden=true;
+        if (storyHistory && history.state?.camRecap) { storyHistory=false; history.back(); }
+        else storyHistory=false;
     },'cam-story-close');
+    window.addEventListener('popstate',()=>{
+        if (storyHistory && deck.classList.contains('cam-story-fullscreen')) { storyHistory=false; closeStory.click(); }
+    },{signal:ui.signal});
     closeStory.hidden=true;
     closeStory.setAttribute('aria-label','关闭回顾');
     canvas.tabIndex=0;
@@ -370,11 +385,18 @@ export function renderRecap(container, report, ui) {
         quiz.hidden=!slide.quiz;
         if (slide.quiz) {
             for (const candidate of slide.quiz) {
-                quiz.append(button(candidate.ref.name,()=>{
+                const choice=button(candidate.ref.name,()=>{
                     guessed=true;
-                    index=Math.min(slides.length-1,index+1);
+                    quizAnswer=candidate;
                     update();
-                },'cam-quiz-choice'));
+                },'cam-quiz-choice');
+                choice.disabled=guessed;
+                quiz.append(choice);
+            }
+            if (guessed && quizAnswer) {
+                const correct=quizAnswer.words===bestWords.words;
+                quiz.append(element('p','cam-quiz-feedback',correct?'猜对了！':'再揭晓答案：'+bestWords.ref.name));
+                quiz.append(button('查看答案',()=>{index=Math.min(slides.length-1,index+1);update();},'cam-quiz-continue'));
             }
         }
         if (slide.layout==='portrait') loadPhoto(slide.ref,true);
@@ -383,7 +405,7 @@ export function renderRecap(container, report, ui) {
         previous.disabled=index===0;next.disabled=index===slides.length-1;
         progress.replaceChildren(...slides.map((slide,position)=>{
             const tab=button('',()=>{index=position;update();},'cam-recap-step'+(position===index?' active':''));
-            tab.setAttribute('aria-label',slide.title);tab.setAttribute('aria-current',position===index?'step':'false');return tab;
+            tab.disabled=Boolean(slides[index].quiz && !guessed && position>index); tab.setAttribute('aria-label',slide.title);tab.setAttribute('aria-current',position===index?'step':'false');return tab;
         }));
     }
     update();

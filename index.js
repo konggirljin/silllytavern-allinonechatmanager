@@ -1,5 +1,6 @@
 import { showMoreMessages } from '/script.js';
 import { openGroupById } from '/scripts/group-chats.js';
+import { power_user } from '/scripts/power-user.js';
 import { bareChatId, chatKey, normalizeArchive, bookmarkRecord, resolveFloor, findFloors, exportText, calculateStats } from './data.mjs';
 import { renderRecap } from './recap.mjs';
 
@@ -126,12 +127,13 @@ function removeFavorite(record) {
     saveSettings();
     updateCrowns();
 }
-function updateCrowns() {
+function updateCrowns(rows = document.querySelectorAll('#chat .mes[mesid]')) {
     const ref = currentRef();
     if (!ref) return;
     const messages = context().chat;
     const saved = new Set(favorites().filter(item => chatKey(item.ref) === chatKey(ref)).map(item => resolveFloor(item,messages)));
-    for (const row of document.querySelectorAll('#chat .mes[mesid]')) {
+    for (const row of rows) {
+        if (!row.isConnected) continue;
         const menu = row.querySelector('.extraMesButtons');
         if (!menu) continue;
         const floor = Number(row.getAttribute('mesid'));
@@ -187,6 +189,9 @@ async function jumpTo(record, signal) {
     if (!row) {
         notice('正在加载历史楼层，可以关闭窗口取消');
         let previous = Infinity;
+        const pageSize = Number(power_user.chat_truncation);
+        const batchLimit = Math.min(30, pageSize > 0 ? Math.max(1,Math.floor(pageSize)) : 30);
+        let batchSize = Math.min(5,batchLimit);
         while (!row) {
             signal?.throwIfAborted();
             if (!currentMatches(ref)) throw new Error('聊天已切换，跳转已停止');
@@ -200,7 +205,15 @@ async function jumpTo(record, signal) {
             notice('正在加载历史楼层，距离目标还有 '+(firstId-floor)+' 楼');
             await new Promise(resolve => setTimeout(resolve, 0));
             signal?.throwIfAborted();
-            await showMoreMessages(Math.min(5,firstId-floor));
+            if (!currentMatches(ref)) throw new Error('聊天已切换，跳转已停止');
+            const started = performance.now();
+            await showMoreMessages(Math.min(batchSize,firstId-floor));
+            const elapsed = performance.now() - started;
+            if (elapsed < 25) {
+                batchSize = Math.min(batchLimit,batchSize * 2);
+            } else if (elapsed > 80) {
+                batchSize = Math.max(1,Math.floor(batchSize / 2));
+            }
             await new Promise(resolve => setTimeout(resolve, 0));
             row = document.querySelector(selector);
         }
@@ -209,7 +222,7 @@ async function jumpTo(record, signal) {
     if (!row || !currentMatches(ref)) throw new Error('无法显示目标楼层');
     notice('');
     setMinimized(true);
-    row.scrollIntoView({block:'center',behavior:'smooth'});
+    row.scrollIntoView({block:'center',behavior:'instant'});
     row.classList.add('cam-highlight');
     setTimeout(() => row.classList.remove('cam-highlight'),1800);
     } finally {
@@ -554,10 +567,40 @@ function showStats() {
     }
 }
 let scheduled=false;
-function scheduleCrowns() {
+let refreshAllCrowns=false;
+const pendingCrownRows=new Set();
+function scheduleCrowns(rows = null) {
+    if (rows === null) refreshAllCrowns=true;
+    else for (const row of rows) pendingCrownRows.add(row);
     if (scheduled) return;
     scheduled=true;
-    requestAnimationFrame(()=>{scheduled=false;updateCrowns();});
+    requestAnimationFrame(()=>{
+        scheduled=false;
+        const rowsToUpdate=refreshAllCrowns ? undefined : [...pendingCrownRows];
+        refreshAllCrowns=false;
+        pendingCrownRows.clear();
+        updateCrowns(rowsToUpdate);
+    });
+}
+function observeCrownRows(chat) {
+    new MutationObserver(mutations=>{
+        const added=new Set();
+        for (const mutation of mutations) {
+            if (mutation.target===chat) {
+                for (const node of mutation.addedNodes) {
+                    if (node instanceof Element && node.matches('.mes[mesid]')) added.add(node);
+                }
+                if ([...mutation.removedNodes].some(node=>node instanceof Element && node.matches('.mes[mesid]'))) {
+                    scheduleCrowns();
+                }
+            } else if (mutation.target instanceof Element && mutation.target.closest('.mes_buttons, .extraMesButtons')) {
+                const row=mutation.target.closest('.mes[mesid]');
+                const menu=row?.querySelector('.extraMesButtons');
+                if (menu && !menu.querySelector('.cam-crown')) added.add(row);
+            }
+        }
+        if (added.size) scheduleCrowns(added);
+    }).observe(chat,{childList:true,subtree:true});
 }
 function ensureEntries() {
     const menu=document.querySelector('#extensionsMenu');
@@ -587,13 +630,13 @@ function ensureEntries() {
 function init() {
     ensureEntries();
     const chat=document.querySelector('#chat');
-    if (chat) new MutationObserver(scheduleCrowns).observe(chat,{childList:true,subtree:true});
+    if (chat) observeCrownRows(chat);
     const {eventSource,eventTypes}=context();
     if (eventTypes.APP_INITIALIZED) eventSource.on(eventTypes.APP_INITIALIZED,()=>{
         ensureEntries();scheduleCrowns();
     });
-    for (const type of ['CHAT_CHANGED','MESSAGE_EDITED','MESSAGE_DELETED','MESSAGE_SWIPED','MORE_MESSAGES_LOADED']) {
-        if(eventTypes[type])eventSource.on(eventTypes[type],scheduleCrowns);
+    for (const type of ['CHAT_CHANGED','MESSAGE_EDITED','MESSAGE_DELETED','MESSAGE_SWIPED']) {
+        if(eventTypes[type])eventSource.on(eventTypes[type],()=>scheduleCrowns());
     }
     if (eventTypes.CHAT_RENAMED) eventSource.on(eventTypes.CHAT_RENAMED,event=>{
         if (!event?.oldFileName || !event?.newFileName) return;
@@ -611,4 +654,3 @@ function init() {
     scheduleCrowns();
 }
 init();
-

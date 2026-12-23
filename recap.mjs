@@ -264,6 +264,12 @@ export function renderRecap(container, report, ui) {
         }
         slides.push({layout:'summary',theme:'peach',title:'你的恋爱剧场',detail:'全部聊天记录',metrics:summaryMetrics,entries:ranked.slice(0,3).map(item=>({ref:item.ref})),note:'故事还没落幕，下一幕见。'});
     }
+    if (!selectedOwner && ranked.length > 1) {
+        const options = ranked.slice(0,Math.min(3,ranked.length));
+        options.sort((a,b)=>a.ref.name.localeCompare(b.ref.name));
+        slides.splice(1,0,{layout:'metric',theme:'paper',title:'猜猜谁和你写下最多故事？',
+            value:'',unit:'',detail:'按聊天字数统计',note:'选一个名字，再揭晓答案。',quiz:options});
+    }
     const totals=element('div','cam-totals');
     for (const [value,label] of [[words+' '+wordUnit,'总聊天字数'],[fmt(report.floors),'总楼层'],[fmt(report.chats),'聊天存档'],[report.owners.length,'聊天对象']]) {
         const metric=element('div','cam-metric');
@@ -276,10 +282,12 @@ export function renderRecap(container, report, ui) {
     const navigation=element('div','cam-recap-nav');
     const progress=element('div','cam-recap-progress');
     let index=0;
+    let guessed=false;
+    const quiz=element('div','cam-story-quiz');
     const portraits=new Map();
     const previous=button('‹',()=>{index=Math.max(0,index-1);update();});
     previous.setAttribute('aria-label','上一页');
-    const next=button('›',()=>{index=Math.min(slides.length-1,index+1);update();});
+    const next=button('›',()=>{if (slides[index].quiz && !guessed) return; index=Math.min(slides.length-1,index+1);update();});
     next.setAttribute('aria-label','下一页');
     navigation.append(previous,progress,next);
     const save=button('保存分享图',()=>{
@@ -292,7 +300,46 @@ export function renderRecap(container, report, ui) {
             globalThis.toastr?.error?.('无法保存分享图');
         }
     });
-    deck.append(navigation,canvas,save);
+    const launch=button('全屏回顾',()=>{
+        index=0; guessed=false; update();
+        deck.classList.add('cam-story-fullscreen');
+        if (typeof deck.showPopover === 'function') {
+            deck.setAttribute('popover','manual');
+            deck.showPopover();
+        }
+        closeStory.hidden=false;
+        canvas.focus();
+    },'cam-primary cam-story-launch');
+    const closeStory=button('×',()=>{
+        if (deck.matches(':popover-open')) deck.hidePopover();
+        deck.removeAttribute('popover');
+        deck.classList.remove('cam-story-fullscreen');
+        closeStory.hidden=true;
+    },'cam-story-close');
+    closeStory.hidden=true;
+    closeStory.setAttribute('aria-label','关闭回顾');
+    canvas.tabIndex=0;
+    canvas.addEventListener('click',event=>{
+        if (!deck.classList.contains('cam-story-fullscreen')) return;
+        if (slides[index].quiz && !guessed) return;
+        const bounds=canvas.getBoundingClientRect();
+        index=Math.max(0,Math.min(slides.length-1,index+(event.clientX<bounds.left+bounds.width/2?-1:1)));
+        update();
+    });
+    canvas.addEventListener('keydown',event=>{
+        if (event.key==='Escape') closeStory.click();
+        if (event.key==='ArrowLeft') previous.click();
+        if (event.key==='ArrowRight') next.click();
+    });
+    let startX=null;
+    canvas.addEventListener('touchstart',event=>{startX=event.touches[0].clientX;},{passive:true});
+    canvas.addEventListener('touchend',event=>{
+        if (startX===null) return;
+        const distance=event.changedTouches[0].clientX-startX;
+        startX=null;
+        if (Math.abs(distance)>60) { event.preventDefault(); distance>0?previous.click():next.click(); }
+    });
+    deck.append(launch,closeStory,navigation,canvas,quiz,save);
     const photoKey=(ref,full)=>JSON.stringify([ref?.kind,ref?.owner,Boolean(full)]);
     function getPhoto(ref,full) { return portraits.get(photoKey(ref,full)); }
     function drawCurrent() { drawCard(canvas,slides[index],getPhoto); }
@@ -319,6 +366,17 @@ export function renderRecap(container, report, ui) {
     }
     function update() {
         const slide=slides[index];
+        quiz.replaceChildren();
+        quiz.hidden=!slide.quiz;
+        if (slide.quiz) {
+            for (const candidate of slide.quiz) {
+                quiz.append(button(candidate.ref.name,()=>{
+                    guessed=true;
+                    index=Math.min(slides.length-1,index+1);
+                    update();
+                },'cam-quiz-choice'));
+            }
+        }
         if (slide.layout==='portrait') loadPhoto(slide.ref,true);
         if (slide.entries) for (const entry of slide.entries) loadPhoto(entry.ref);
         drawCurrent();
@@ -361,3 +419,4 @@ export function renderRecap(container, report, ui) {
     if (!selectedOwner) layout.append(rankings);
     container.append(totals,layout);
 }
+

@@ -47,11 +47,11 @@ function ownerRef(kind, owner, name, chat) {
 function currentRef() {
     const ctx = context();
     if (!ctx.chatId) return null;
-    if (ctx.groupId != null) {
-        const group = ctx.groups.find(g => String(g.id) === String(ctx.groupId));
+    if (ctx.groupId) {
+        const group = (ctx.groups ?? []).find(g => String(g.id) === String(ctx.groupId));
         return group ? ownerRef('group',group.id,group.name,ctx.chatId) : null;
     }
-    const char = ctx.characters[ctx.characterId];
+    const char = ctx.characters?.[ctx.characterId];
     return char?.avatar ? ownerRef('character',char.avatar,char.name,ctx.chatId) : null;
 }
 function currentMatches(ref) {
@@ -79,7 +79,7 @@ async function* allArchives(signal, onFailure, selectedOwner = null) {
         refs.set(chatKey(active), active);
         yield {ref:active,messages:context().chat.slice()};
     }
-    for (const char of snapshot.characters.filter(c => c?.avatar && c.avatar !== 'none')) {
+    for (const char of (snapshot.characters ?? []).filter(c => c?.avatar && c.avatar !== 'none')) {
         if (selectedOwner && JSON.stringify(['character',String(char.avatar)]) !== selectedOwner) continue;
         signal.throwIfAborted();
         try {
@@ -230,8 +230,13 @@ async function jumpTo(record, signal) {
     }
 }
 
-const dialog = element('dialog','cam-dialog');
+const dialog = element('div','cam-dialog');
+dialog.hidden = true;
+dialog.setAttribute('role','dialog');
+dialog.setAttribute('aria-modal','false');
 const heading = element('h2','cam-heading','聊天记录管理器');
+heading.id = 'cam-window-title';
+dialog.setAttribute('aria-labelledby',heading.id);
 const toolbar = element('div','cam-toolbar');
 const body = element('div','cam-body');
 const status = element('div','cam-status');
@@ -277,7 +282,7 @@ header.addEventListener('pointermove',event => {
 header.addEventListener('pointerup',event => { if (drag?.id === event.pointerId) drag = null; });
 header.addEventListener('pointercancel',() => { drag = null; });
 window.addEventListener('resize',() => {
-    if (!dialog.open || !dialog.style.left) return;
+    if (dialog.hidden || !dialog.style.left) return;
     dialog.style.left = Math.max(0,Math.min(parseFloat(dialog.style.left),window.innerWidth-dialog.offsetWidth))+'px';
     dialog.style.top = Math.max(0,Math.min(parseFloat(dialog.style.top),window.innerHeight-dialog.offsetHeight))+'px';
 });
@@ -289,21 +294,30 @@ function beginView(name, title) {
     status.textContent = '';
     body.replaceChildren();
     if (name !== 'search') toolbar.append(button('返回',showSearch));
-    toolbar.append(minimize,button('×',() => dialog.close(),'cam-close'));
+    toolbar.append(minimize,button('×',closeManager,'cam-close'));
     return activeOperation.signal;
 }
 function notice(text) { status.textContent = text; }
 function presentError(error, signal) {
     if (!signal?.aborted) notice(error.message || '操作失败');
 }
-function openManager() {
-    if (!dialog.open) {
-        showSearch();
-        dialog.show();
-    }
+function openManager(view) {
+    const wasClosed = dialog.hidden;
+    dialog.hidden = false;
     setMinimized(false);
+    try {
+        if (typeof view === 'function') view();
+        else if (wasClosed) showSearch();
+        syncSearchScope();
+    } catch (error) {
+        console.error('[Chat Archive Manager] 无法打开管理器',error);
+        notice('无法打开管理器：' + (error.message || '未知错误'));
+    }
 }
-dialog.addEventListener('close', () => activeOperation?.abort());
+function closeManager() {
+    activeOperation?.abort();
+    dialog.hidden = true;
+}
 function rowFor(record, {global = false, favorite = false, keyword = '', onRemove} = {}) {
     const row = element('article','cam-row');
     const meta = element('div','cam-meta');
@@ -403,6 +417,7 @@ function showSearch() {
     form.append(query,scope,submit);
     const list = element('div','cam-results');
     body.append(form,list);
+    syncSearchScope();
     form.addEventListener('submit', async event => {
         event.preventDefault();
         activeOperation?.abort();
@@ -430,6 +445,14 @@ function showSearch() {
             notice(records.length+' 条结果'+(failed?' · '+failed+' 个存档读取失败':''));
         } catch (error) { presentError(error,signal); }
     });
+}
+function syncSearchScope() {
+    const scope=body.querySelector('.cam-scope');
+    if (!scope) return;
+    const active=Boolean(currentRef());
+    const currentOption=scope.querySelector('option[value="current"]');
+    if (currentOption) currentOption.disabled=!active;
+    if (!active && scope.value==='current') scope.value='global';
 }
 function roleKey(ref) { return JSON.stringify([ref.kind,ref.owner]); }
 function avatarFor(ref) {
@@ -509,7 +532,7 @@ function showStats() {
     const character=element('select','cam-input');
     character.setAttribute('aria-label','选择角色');
     const ctx=context();
-    const chars=ctx.characters.filter(item=>item?.avatar && item.avatar !== 'none').slice().sort((a,b)=>{
+    const chars=(ctx.characters ?? []).filter(item=>item?.avatar && item.avatar !== 'none').slice().sort((a,b)=>{
         const recent=value => typeof value === 'number' ? value : (Date.parse(value) || 0);
         return recent(b.date_last_chat)-recent(a.date_last_chat);
     });
@@ -613,18 +636,30 @@ function ensureEntries() {
     }
     const settingsPanel=document.querySelector('#extensions_settings');
     if (settingsPanel && !document.querySelector('#cam-settings-entry')) {
-        const entry=element('div','inline-drawer');
+        const entry=element('div','extension_container');
         entry.id='cam-settings-entry';
+        const drawer=element('div','inline-drawer wide100p');
         const toggle=element('div','inline-drawer-toggle inline-drawer-header');
         const title=element('b','','聊天记录管理器');
         const arrow=element('div','inline-drawer-icon fa-solid fa-circle-chevron-down down');
         toggle.append(title,arrow);
         const content=element('div','inline-drawer-content');
-        const open=element('button','menu_button','打开聊天记录管理器');
-        open.type='button';
-        open.addEventListener('click',openManager);
-        content.append(open);
-        entry.append(toggle,content);settingsPanel.append(entry);
+        const actions=element('div','cam-settings-actions');
+        for (const [label,view] of [
+            ['聊天搜索',showSearch],
+            ['查看收藏',()=>{savedRole=null;showFavorites();}],
+            ['聊天回顾',showStats],
+            ['导出聊天',showExport]
+        ]) {
+            const action=element('button','menu_button',label);
+            action.type='button';
+            action.addEventListener('click',()=>openManager(view));
+            actions.append(action);
+        }
+        content.append(actions);
+        drawer.append(toggle,content);
+        entry.append(drawer);
+        settingsPanel.append(entry);
     }
 }
 function init() {
@@ -636,7 +671,10 @@ function init() {
         ensureEntries();scheduleCrowns();
     });
     for (const type of ['CHAT_CHANGED','MESSAGE_EDITED','MESSAGE_DELETED','MESSAGE_SWIPED']) {
-        if(eventTypes[type])eventSource.on(eventTypes[type],()=>scheduleCrowns());
+        if(eventTypes[type])eventSource.on(eventTypes[type],()=>{
+            scheduleCrowns();
+            if(type==='CHAT_CHANGED' && !dialog.hidden) syncSearchScope();
+        });
     }
     if (eventTypes.CHAT_RENAMED) eventSource.on(eventTypes.CHAT_RENAMED,event=>{
         if (!event?.oldFileName || !event?.newFileName) return;

@@ -253,6 +253,8 @@ let savedRole = null;
 let queryValue = '';
 let searchScope = 'current';
 let minimized = false;
+let managerHistory = false;
+let restoringManagerView = false;
 const minimize = button('−',() => setMinimized(!minimized),'cam-minimize');
 function setMinimized(value) {
     minimized = value;
@@ -291,6 +293,7 @@ window.addEventListener('resize',() => {
 });
 function beginView(name, title) {
     activeOperation?.abort();
+    if (!dialog.hidden && managerHistory && !restoringManagerView) history.pushState({...history.state,camManagerView:name},'');
     activeOperation = new AbortController();
     heading.textContent = title;
     toolbar.replaceChildren();
@@ -320,6 +323,7 @@ function openManager(view) {
         }
         setMinimized(false);
         if (wasClosed) { dialog.style.left=''; dialog.style.top=''; dialog.style.right=''; dialog.style.bottom=''; dialog.style.margin=''; }
+        if (wasClosed) { history.pushState({...history.state,camManager:true},''); managerHistory=true; }
         if (typeof view === 'function') view();
         else if (wasClosed || !toolbar.children.length) showSearch();
         syncSearchScope();
@@ -330,6 +334,8 @@ function openManager(view) {
     }
 }
 function closeManager() {
+    if (managerHistory && history.state?.camManager) { managerHistory=false; history.back(); }
+    else managerHistory=false;
     activeOperation?.abort();
     if (typeof dialog.hidePopover === 'function' && dialog.matches(':popover-open')) dialog.hidePopover();
     dialog.hidden = true;
@@ -365,7 +371,14 @@ function closeReader() {
     reader.hidden=true;
     reader.style.removeProperty('display');
 }
-window.addEventListener('popstate',()=>{ if (readerHistory && !reader.hidden) { readerHistory=false; closeReader(); } });
+window.addEventListener('popstate',()=>{
+    if (readerHistory && !reader.hidden) { readerHistory=false; closeReader(); return; }
+    if (managerHistory && !dialog.hidden) {
+        if (history.state?.camManagerView && history.state.camManagerView!=='search') { restoringManagerView=true; showSearch(); restoringManagerView=false; return; }
+        managerHistory=false;
+        closeManager();
+    }
+});
 function floorTitle(record) {
     return '#'+record.floor+' '+(record.name || record.ref.name);
 }

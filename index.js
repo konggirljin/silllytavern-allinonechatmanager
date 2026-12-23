@@ -223,7 +223,7 @@ async function jumpTo(record, signal, reportProgress=notice) {
     signal?.throwIfAborted();
     if (!row || !currentMatches(ref)) throw new Error('无法显示目标楼层');
     reportProgress('');
-    setMinimized(true);
+    closeManager();
     row.scrollIntoView({block:'center',behavior:'instant'});
     row.classList.add('cam-highlight');
     setTimeout(() => row.classList.remove('cam-highlight'),1800);
@@ -296,8 +296,8 @@ function beginView(name, title) {
     toolbar.replaceChildren();
     status.textContent = '';
     body.replaceChildren();
-    if (name !== 'search') toolbar.append(button('返回',showSearch));
-    toolbar.append(minimize,button('×',closeManager,'cam-close'));
+    if (name !== 'search') toolbar.append(button('←',showSearch,'cam-back'));
+    toolbar.append(button('×',closeManager,'cam-close'));
     return activeOperation.signal;
 }
 function notice(text) { status.textContent = text; }
@@ -319,6 +319,7 @@ function openManager(view) {
             }
         }
         setMinimized(false);
+        if (wasClosed) { dialog.style.left=''; dialog.style.top=''; dialog.style.right=''; dialog.style.bottom=''; dialog.style.margin=''; }
         if (typeof view === 'function') view();
         else if (wasClosed || !toolbar.children.length) showSearch();
         syncSearchScope();
@@ -388,7 +389,7 @@ async function openReader(record,{keyword='',favorite=false}={}) {
         catch(error) { if (!signal.aborted) feedback.textContent=error.message || '跳转失败'; }
         finally {jump.disabled=false;}
     });
-    actions.append(jump,button('×',closeReader,'cam-close'));
+    actions.append(jump,button('←',closeReader,'cam-reader-back'));
     if (favorite) {
         const remove=button('取消收藏',()=>{
             removeFavorite(record);
@@ -479,7 +480,7 @@ function rowFor(record, {global = false, keyword = ''} = {}) {
         catch (error) { presentError(error,signal); }
         finally { jump.disabled = false; }
     });
-    const crown=button('♛',async ()=>{
+    const crown=button('',async ()=>{
         crown.disabled=true;
         try {
             const messages=await loadChat(record.ref,signal);
@@ -489,10 +490,10 @@ function rowFor(record, {global = false, keyword = ''} = {}) {
             if (existing) removeFavorite(existing);
             else { favorites().push(bookmarkRecord(record.ref,messages[floor],floor)); saveSettings(); updateCrowns(); }
             crown.setAttribute('aria-pressed',String(!existing));
-            crown.title=existing?'收藏楼层':'取消收藏';
+            crown.title=existing?'收藏楼层':'取消收藏'; crown.setAttribute('aria-label',crown.title);
         } catch(error) { presentError(error,signal); }
         finally { crown.disabled=false; }
-    },'cam-result-crown');
+    },'cam-result-crown fa-solid fa-crown');
     crown.title='收藏楼层';
     crown.setAttribute('aria-label','收藏楼层');
     crown.setAttribute('aria-pressed',String(favorites().some(item=>chatKey(item.ref)===chatKey(record.ref) && item.floor===record.floor)));
@@ -532,7 +533,7 @@ function showSearch() {
         const option = element('option','',label); option.value=value; scope.append(option);
     }
     scope.value=searchScope;
-    const submit = element('button','cam-button cam-primary','搜索'); submit.type='submit';
+    const submit = element('button','cam-button cam-primary cam-search-submit','⌕'); submit.type='submit'; submit.setAttribute('aria-label','搜索');
     form.append(query,scope,submit);
     const list = element('div','cam-results');
     body.append(form,list);
@@ -573,7 +574,7 @@ function showSearch() {
         finally {
             submit.disabled=false;
             submit.classList.remove('cam-loading');
-            submit.textContent='搜索';
+            submit.textContent='⌕';
             form.setAttribute('aria-busy','false');
         }
     });
@@ -893,3 +894,4 @@ function init() {
     scheduleCrowns();
 }
 init();
+

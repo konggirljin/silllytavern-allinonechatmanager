@@ -398,6 +398,22 @@ async function openReader(record,{keyword='',favorite=false}={}) {
         actions.prepend(remove);
     }
     header.append(labels,actions);
+    let readerDrag = null;
+    header.addEventListener('pointerdown', event => {
+        if (event.button !== 0 || event.target.closest('button')) return;
+        const rect = reader.getBoundingClientRect();
+        readerDrag = {id:event.pointerId,x:event.clientX,y:event.clientY,left:rect.left,top:rect.top};
+        header.setPointerCapture(event.pointerId);
+    });
+    header.addEventListener('pointermove', event => {
+        if (!readerDrag || event.pointerId !== readerDrag.id) return;
+        reader.style.left = Math.max(0,Math.min(innerWidth-reader.offsetWidth,readerDrag.left+event.clientX-readerDrag.x))+'px';
+        reader.style.top = Math.max(0,Math.min(innerHeight-reader.offsetHeight,readerDrag.top+event.clientY-readerDrag.y))+'px';
+        reader.style.right='auto'; reader.style.bottom='auto'; reader.style.margin='0';
+    });
+    header.addEventListener('pointerup',()=>{readerDrag=null;});
+    header.addEventListener('pointercancel',()=>{readerDrag=null;});
+    reader.style.left=''; reader.style.top=''; reader.style.right=''; reader.style.bottom=''; reader.style.margin='';
     const feedback=element('div','cam-reader-feedback');
     feedback.setAttribute('role','status');
     const content=element('div','cam-reader-body');
@@ -463,9 +479,25 @@ function rowFor(record, {global = false, keyword = ''} = {}) {
         catch (error) { presentError(error,signal); }
         finally { jump.disabled = false; }
     });
-    controls.append(jump);
+    const crown=button('♛',async ()=>{
+        crown.disabled=true;
+        try {
+            const messages=await loadChat(record.ref,signal);
+            const floor=resolveFloor(record,messages);
+            if (floor<0) throw new Error('原楼层无法定位');
+            const existing=matchingFavorite(record.ref,floor,messages);
+            if (existing) removeFavorite(existing);
+            else { favorites().push(bookmarkRecord(record.ref,messages[floor],floor)); saveSettings(); updateCrowns(); }
+            crown.setAttribute('aria-pressed',String(!existing));
+            crown.title=existing?'收藏楼层':'取消收藏';
+        } catch(error) { presentError(error,signal); }
+        finally { crown.disabled=false; }
+    },'cam-result-crown');
+    crown.title='收藏楼层';
+    crown.setAttribute('aria-label','收藏楼层');
+    crown.setAttribute('aria-pressed',String(favorites().some(item=>chatKey(item.ref)===chatKey(record.ref) && item.floor===record.floor)));
+    controls.append(crown,jump);
     const read=()=>openReader(record,{keyword});
-    controls.append(button('阅读',read));
     row.classList.add('cam-readable-row');
     row.addEventListener('click',event=>{
         if (!event.target.closest('button') && !window.getSelection()?.toString()) read();

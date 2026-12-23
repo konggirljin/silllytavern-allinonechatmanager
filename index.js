@@ -1,6 +1,3 @@
-import { showMoreMessages } from '/script.js';
-import { openGroupById } from '/scripts/group-chats.js';
-import { power_user } from '/scripts/power-user.js';
 import { bareChatId, chatKey, normalizeArchive, bookmarkRecord, resolveFloor, findFloors, exportText, calculateStats } from './data.mjs';
 import { renderRecap } from './recap.mjs';
 
@@ -177,7 +174,10 @@ async function jumpTo(record, signal) {
         } else {
             const group = ctx.groups.find(g => String(g.id) === ref.owner);
             if (!group) throw new Error('原群聊已不存在');
-            if (String(ctx.groupId) !== ref.owner && !await openGroupById(group.id)) throw new Error('无法切换到该群聊');
+            if (String(ctx.groupId) !== ref.owner) {
+                const {openGroupById} = await import('/scripts/group-chats.js');
+                if (typeof openGroupById !== 'function' || !await openGroupById(group.id)) throw new Error('无法切换到该群聊');
+            }
             if (!currentMatches(ref)) await context().openGroupChat(group.id,ref.chat);
         }
     }
@@ -188,8 +188,10 @@ async function jumpTo(record, signal) {
     let row = document.querySelector(selector);
     if (!row) {
         notice('正在加载历史楼层，可以关闭窗口取消');
+        const {showMoreMessages} = await import('/script.js');
+        if (typeof showMoreMessages !== 'function') throw new Error('当前酒馆版本不支持自动加载历史楼层');
         let previous = Infinity;
-        const pageSize = Number(power_user.chat_truncation);
+        const pageSize = Number(context().powerUserSettings?.chat_truncation);
         const batchLimit = Math.min(30, pageSize > 0 ? Math.max(1,Math.floor(pageSize)) : 30);
         let batchSize = Math.min(5,batchLimit);
         while (!row) {
@@ -231,6 +233,7 @@ async function jumpTo(record, signal) {
 }
 
 const dialog = element('div','cam-dialog');
+dialog.id = 'cam-manager-window';
 dialog.hidden = true;
 dialog.setAttribute('role','dialog');
 dialog.setAttribute('aria-modal','false');
@@ -302,21 +305,34 @@ function presentError(error, signal) {
     if (!signal?.aborted) notice(error.message || '操作失败');
 }
 function openManager(view) {
-    const wasClosed = dialog.hidden;
-    dialog.hidden = false;
-    setMinimized(false);
     try {
+        const wasClosed = dialog.hidden;
+        if (!dialog.isConnected) document.body.append(dialog);
+        dialog.hidden = false;
+        dialog.style.setProperty('display','flex','important');
+        if (typeof dialog.showPopover === 'function') {
+            try {
+                dialog.setAttribute('popover','manual');
+                if (!dialog.matches(':popover-open')) dialog.showPopover();
+            } catch {
+                dialog.removeAttribute('popover');
+            }
+        }
+        setMinimized(false);
         if (typeof view === 'function') view();
-        else if (wasClosed) showSearch();
+        else if (wasClosed || !toolbar.children.length) showSearch();
         syncSearchScope();
     } catch (error) {
         console.error('[Chat Archive Manager] 无法打开管理器',error);
         notice('无法打开管理器：' + (error.message || '未知错误'));
+        globalThis.toastr?.error?.('无法打开聊天记录管理器：' + (error.message || '未知错误'));
     }
 }
 function closeManager() {
     activeOperation?.abort();
+    if (typeof dialog.hidePopover === 'function' && dialog.matches(':popover-open')) dialog.hidePopover();
     dialog.hidden = true;
+    dialog.style.removeProperty('display');
 }
 function rowFor(record, {global = false, favorite = false, keyword = '', onRemove} = {}) {
     const row = element('article','cam-row');
@@ -480,11 +496,20 @@ function showFavorites() {
     for (const [key,items] of grouped) {
         const ref=items[0].ref;
         const card=button('',() => {savedRole=key;showFavorites();},'cam-character');
+        const photo=element('div','cam-polaroid-photo');
+        const roleName=String(ref.name || '未知角色');
+        const fallback=element('span','cam-photo-fallback',roleName.slice(0,1));
+        fallback.setAttribute('aria-hidden','true');
         const image=element('img','cam-avatar');
         image.alt=''; image.loading='lazy';
         const url=avatarFor(ref);
         if (url) image.src=url;
-        card.append(image,element('span','',ref.name));
+        else image.hidden=true;
+        image.addEventListener('error',()=>{image.hidden=true;});
+        photo.append(fallback,image);
+        const caption=element('div','cam-polaroid-caption');
+        caption.append(element('span','cam-character-name',roleName),element('span','cam-character-count',items.length+' 条收藏'));
+        card.append(photo,caption);
         grid.append(card);
     }
     body.append(grid);
@@ -605,33 +630,44 @@ function scheduleCrowns(rows = null) {
         updateCrowns(rowsToUpdate);
     });
 }
+let crownObserver=null;
+let observedChat=null;
 function observeCrownRows(chat) {
-    new MutationObserver(mutations=>{
+    if (chat===observedChat) return;
+    crownObserver?.disconnect();
+    observedChat=chat;
+    if (!chat) return;
+    crownObserver=new MutationObserver(mutations=>{
         const added=new Set();
         for (const mutation of mutations) {
-            if (mutation.target===chat) {
-                for (const node of mutation.addedNodes) {
-                    if (node instanceof Element && node.matches('.mes[mesid]')) added.add(node);
-                }
-                if ([...mutation.removedNodes].some(node=>node instanceof Element && node.matches('.mes[mesid]'))) {
-                    scheduleCrowns();
-                }
-            } else if (mutation.target instanceof Element && mutation.target.closest('.mes_buttons, .extraMesButtons')) {
-                const row=mutation.target.closest('.mes[mesid]');
-                const menu=row?.querySelector('.extraMesButtons');
-                if (menu && !menu.querySelector('.cam-crown')) added.add(row);
+            for (const node of mutation.addedNodes) {
+                if (node instanceof Element && node.matches('.mes[mesid]')) added.add(node);
             }
+            if ([...mutation.removedNodes].some(node=>node instanceof Element && node.matches('.mes[mesid]'))) scheduleCrowns();
         }
         if (added.size) scheduleCrowns(added);
-    }).observe(chat,{childList:true,subtree:true});
+    });
+    crownObserver.observe(chat,{childList:true});
+}
+const managerViews = {
+    search:showSearch,
+    favorites:()=>{savedRole=null;showFavorites();},
+    stats:showStats,
+    export:showExport
+};
+function handleManagerEntry(event) {
+    const entry = event.target.closest?.('#cam-menu-entry, #cam-settings-entry [data-cam-view]');
+    if (!entry) return;
+    if (event.type==='keydown' && (entry.id!=='cam-menu-entry' || !['Enter',' '].includes(event.key))) return;
+    event.preventDefault();
+    openManager(entry.id==='cam-menu-entry' ? undefined : managerViews[entry.dataset.camView]);
 }
 function ensureEntries() {
     const menu=document.querySelector('#extensionsMenu');
-    if (menu && !document.querySelector('#cam-menu-entry')) {
+    if (menu && !menu.querySelector('#cam-menu-entry')) {
         const item=element('div','list-group-item flex-container flexGap5 interactable','聊天记录管理器');
         item.id='cam-menu-entry';
-        item.tabIndex=0;item.setAttribute('role','button');item.addEventListener('click',openManager);
-        item.addEventListener('keydown',event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();openManager();}});
+        item.tabIndex=0;item.setAttribute('role','button');
         menu.append(item);
     }
     const settingsPanel=document.querySelector('#extensions_settings');
@@ -646,14 +682,14 @@ function ensureEntries() {
         const content=element('div','inline-drawer-content');
         const actions=element('div','cam-settings-actions');
         for (const [label,view] of [
-            ['聊天搜索',showSearch],
-            ['查看收藏',()=>{savedRole=null;showFavorites();}],
-            ['聊天回顾',showStats],
-            ['导出聊天',showExport]
+            ['聊天搜索','search'],
+            ['查看收藏','favorites'],
+            ['聊天回顾','stats'],
+            ['导出聊天','export']
         ]) {
             const action=element('button','menu_button',label);
             action.type='button';
-            action.addEventListener('click',()=>openManager(view));
+            action.dataset.camView=view;
             actions.append(action);
         }
         content.append(actions);
@@ -663,6 +699,8 @@ function ensureEntries() {
     }
 }
 function init() {
+    document.addEventListener('click',handleManagerEntry,true);
+    document.addEventListener('keydown',handleManagerEntry,true);
     ensureEntries();
     const chat=document.querySelector('#chat');
     if (chat) observeCrownRows(chat);
@@ -673,7 +711,17 @@ function init() {
     for (const type of ['CHAT_CHANGED','MESSAGE_EDITED','MESSAGE_DELETED','MESSAGE_SWIPED']) {
         if(eventTypes[type])eventSource.on(eventTypes[type],()=>{
             scheduleCrowns();
-            if(type==='CHAT_CHANGED' && !dialog.hidden) syncSearchScope();
+            if(type==='CHAT_CHANGED') {
+                observeCrownRows(document.querySelector('#chat'));
+                if(!dialog.hidden) syncSearchScope();
+            }
+        });
+    }
+    for (const type of ['USER_MESSAGE_RENDERED','CHARACTER_MESSAGE_RENDERED','MESSAGE_UPDATED']) {
+        if (eventTypes[type]) eventSource.on(eventTypes[type],messageId=>{
+            if (!Number.isInteger(Number(messageId))) return;
+            const row=document.querySelector('#chat .mes[mesid="'+Number(messageId)+'"]');
+            if (row) scheduleCrowns([row]);
         });
     }
     if (eventTypes.CHAT_RENAMED) eventSource.on(eventTypes.CHAT_RENAMED,event=>{

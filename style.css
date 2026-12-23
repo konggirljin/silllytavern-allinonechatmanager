@@ -197,3 +197,8 @@
     .cam-reader-header, .cam-reader-body { padding: 13px; }
     .cam-reader-message { padding: 12px; }
 }
+
+@media(max-width: 600px) {
+    .cam-dialog { inset: 0; margin: auto; max-height: calc(100dvh - 48px); }
+    .cam-reader { max-height: calc(100dvh - 48px); }
+}

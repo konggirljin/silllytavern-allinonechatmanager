@@ -31,8 +31,9 @@ export function resolveFloor(record, messages) {
     const matchesText = message => record.signature
         ? fingerprint(textOf(message)) === record.signature && textOf(message).startsWith(record.text)
         : textOf(message) === record.text;
+    const original = messages[record.floor];
+    if (sameIdentity(original) && matchesText(original)) return record.floor;
     const exact = messages.flatMap((message, floor) => sameIdentity(message) && matchesText(message) ? [floor] : []);
-    if (exact.includes(record.floor)) return record.floor;
     if (exact.length === 1) return exact[0];
     if (record.date !== null) {
         const candidates = messages.flatMap((message, floor) => sameIdentity(message) ? [floor] : []);

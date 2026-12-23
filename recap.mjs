@@ -227,14 +227,14 @@ export function renderRecap(container, report, ui) {
     const bestDays=[...report.owners].sort((a,b)=>b.days-a.days)[0];
     const [words,wordUnit]=wordUnits(report.words);
     const [bestValue,bestUnit]=wordUnits(bestWords.words);
-    const wordSlide={layout:'metric',theme:'paper',motif:'books',title:'你把心动写成了',value:words,unit:wordUnit,detail:'约 '+(report.words/100000).toFixed(1)+' 本十万字小说',note:'如果喜欢可以写成书，这就是你的恋爱故事。'};
+    const wordSlide={layout:'metric',theme:'paper',motif:'books',title:'你们一起写下了',value:words,unit:wordUnit,detail:'约 '+(report.words/100000).toFixed(1)+' 本十万字小说',note:'每一句对话，都是你们故事的一行。'};
     const longestSlide={layout:'metric',theme:'olive',title:'舍不得结束的故事',value:fmt(report.longest.floors),unit:'楼',detail:'最长聊天 · '+report.longest.ref.name,note:'还想和 TA 多待一会儿。'};
     const habits=[];
-    if (report.longestStreak) habits.push({layout:'metric',theme:'peach',motif:'calendar',amount:report.longestStreak,title:'想见 TA 的那些日子',value:fmt(report.longestStreak),unit:'天',detail:'最长连续聊天天数',note:'喜欢是一次次赴约，也是一日日的陪伴。'});
+    if (report.longestStreak) habits.push({layout:'metric',theme:'peach',motif:'calendar',amount:report.longestStreak,title:'连续赴约的日子',value:fmt(report.longestStreak),unit:'天',detail:'最长连续聊天天数',note:'这段日子里，每天都有一场相遇。'});
     if (report.mostActiveHour !== null) {
         const hour=report.mostActiveHour;
         const time=h=>String(h).padStart(2,'0')+':00';
-        habits.push({layout:'metric',theme:'night',motif:'clock',hour,title:'你的心动时刻',value:time(hour),unit:'— '+time((hour+1)%24),detail:'你最常聊天的时段',note:'总有一个时刻，只想留给喜欢的角色。'});
+        habits.push({layout:'metric',theme:'night',motif:'clock',hour,title:'最常赴约的时刻',value:time(hour),unit:'— '+time((hour+1)%24),detail:'你最常聊天的时段',note:'这个时刻，最常迎来新的剧情。'});
     }
     const ranked=[...report.owners].sort((a,b)=>b.words-a.words);
     const summaryMetrics=[['聊天字数',words+' '+wordUnit],['总楼层',fmt(report.floors)],['聊天存档',fmt(report.chats)],['聊天对象',fmt(report.owners.length)]];
@@ -248,21 +248,21 @@ export function renderRecap(container, report, ui) {
             {...longestSlide,detail:'你们最长的一份聊天存档'},
             ...(character.days ? [{layout:'metric',theme:'ink',title:'从初见到今天',value:fmt(character.days),unit:'天',detail:'相伴的日子',note:'如果还能重来一次，也想和你相遇。'}] : []),
             ...habits,
-            {layout:'summary',theme:'peach',title:'我们的心动纪念册',detail:character.ref.name,metrics:summaryMetrics,entries:[{ref:character.ref}],note:'很喜欢你，下一次故事里也请多指教。'}
+            {layout:'summary',theme:'peach',title:'只属于我们的纪念册',detail:character.ref.name,metrics:summaryMetrics,entries:[{ref:character.ref}],note:'期待下一次与你续写。'}
         ];
     } else {
         slides=[
             wordSlide,
-            {layout:'portrait',theme:'night',title:'是谁偷走了你的心？',value:bestWords.ref.name,unit:bestValue+' '+bestUnit,detail:'与你聊天字数最多的角色',note:'原来所有说不完的话，都是偏爱。',ref:bestWords.ref},
+            {layout:'portrait',theme:'night',title:'和谁的话总也说不完？',value:bestWords.ref.name,unit:bestValue+' '+bestUnit,detail:'与你聊天字数最多的角色',note:'字里行间，都是你们共同写下的故事。',ref:bestWords.ref},
             longestSlide,
-            ...(bestDays.days?[{layout:'portrait',theme:'olive',title:'陪你走过最久的人',value:bestDays.ref.name,unit:fmt(bestDays.days)+' 天',detail:'从第一次聊天到今天',note:'时间记得每一次心动和重逢。',ref:bestDays.ref}]:[]),
+            ...(bestDays.days?[{layout:'portrait',theme:'olive',title:'最早走进你故事的人',value:bestDays.ref.name,unit:fmt(bestDays.days)+' 天',detail:'从第一次聊天到今天',note:'从那次初见，到今天的每一个新篇章。',ref:bestDays.ref}]:[]),
             ...habits
         ];
         for (const size of [3,5]) {
             if (ranked.length < 2 || (size===5 && ranked.length<=3)) continue;
-            slides.push({layout:'ranking',theme:size===3?'paper':'ink',title:'你的心动名单',value:'TOP '+Math.min(size,ranked.length),detail:'按聊天字数排序',entries:ranked.slice(0,size).map(item=>({ref:item.ref,label:wordUnits(item.words).join(' ')})),note:'有些人，只在故事里相遇，却值得一再想念。'});
+            slides.push({layout:'ranking',theme:size===3?'paper':'ink',title:size===3?'你的故事搭档榜':'字数最多的主角们',value:'TOP '+Math.min(size,ranked.length),detail:'按聊天字数排序',entries:ranked.slice(0,size).map(item=>({ref:item.ref,label:wordUnits(item.words).join(' ')})),note:'每个名字背后，都有一段你们共同写下的故事。'});
         }
-        slides.push({layout:'summary',theme:'peach',title:'你的心动纪念册',detail:'全部聊天记录',metrics:summaryMetrics,entries:ranked.slice(0,3).map(item=>({ref:item.ref})),note:'你的故事还没结束，下一次心动见。'});
+        slides.push({layout:'summary',theme:'peach',title:'你的恋爱剧场',detail:'全部聊天记录',metrics:summaryMetrics,entries:ranked.slice(0,3).map(item=>({ref:item.ref})),note:'故事还没落幕，下一幕见。'});
     }
     const totals=element('div','cam-totals');
     for (const [value,label] of [[words+' '+wordUnit,'总聊天字数'],[fmt(report.floors),'总楼层'],[fmt(report.chats),'聊天存档'],[report.owners.length,'聊天对象']]) {

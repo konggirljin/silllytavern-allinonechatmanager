@@ -127,5 +127,6 @@ export async function calculateStats(archives, now = new Date(), parseDate = val
         previous = time;
     }
     const mostActiveHour = hours.some(Boolean) ? hours.indexOf(Math.max(...hours)) : null;
-    return {words, floors, chats, owners:[...owners.values()], longest, longestStreak, mostActiveHour};
+    return {words, floors, chats, activeDays:days.size, owners:[...owners.values()], longest, longestStreak, mostActiveHour};
 }
+

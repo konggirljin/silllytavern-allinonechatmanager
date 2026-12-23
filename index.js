@@ -154,7 +154,11 @@ function updateCrowns() {
         }
     }
 }
+let jumping = false;
 async function jumpTo(record, signal) {
+    if (jumping) throw new Error('正在跳转，请等待当前操作完成');
+    jumping = true;
+    try {
     const ref = record.ref;
     let ctx = context();
     if ((typeof ctx.isGenerating === 'function' && ctx.isGenerating()) || document.body.dataset.generating === 'true') throw new Error('请等待当前回复生成完成');
@@ -181,15 +185,36 @@ async function jumpTo(record, signal) {
     const selector = '#chat .mes[mesid="' + floor + '"]';
     let row = document.querySelector(selector);
     if (!row) {
-        const first = document.querySelector('#chat .mes[mesid]');
-        if (first) await showMoreMessages(Math.max(1,Number(first.getAttribute('mesid'))-floor));
-        row = document.querySelector(selector);
+        notice('正在加载历史楼层，可以关闭窗口取消');
+        let previous = Infinity;
+        while (!row) {
+            signal?.throwIfAborted();
+            if (!currentMatches(ref)) throw new Error('聊天已切换，跳转已停止');
+            const first = document.querySelector('#chat .mes[mesid]');
+            if (!first) throw new Error('当前没有可加载的聊天楼层');
+            const firstId = Number(first.getAttribute('mesid'));
+            if (!Number.isInteger(firstId) || firstId <= floor || firstId >= previous) {
+                throw new Error('无法加载目标楼层，其他长聊天优化可能限制了历史楼层的显示');
+            }
+            previous = firstId;
+            notice('正在加载历史楼层，距离目标还有 '+(firstId-floor)+' 楼');
+            await new Promise(resolve => setTimeout(resolve, 0));
+            signal?.throwIfAborted();
+            await showMoreMessages(Math.min(5,firstId-floor));
+            await new Promise(resolve => setTimeout(resolve, 0));
+            row = document.querySelector(selector);
+        }
     }
+    signal?.throwIfAborted();
     if (!row || !currentMatches(ref)) throw new Error('无法显示目标楼层');
+    notice('');
     setMinimized(true);
     row.scrollIntoView({block:'center',behavior:'smooth'});
     row.classList.add('cam-highlight');
     setTimeout(() => row.classList.remove('cam-highlight'),1800);
+    } finally {
+        jumping = false;
+    }
 }
 
 const dialog = element('dialog','cam-dialog');
@@ -274,13 +299,27 @@ function rowFor(record, {global = false, favorite = false, keyword = '', onRemov
     if (global) meta.append(element('span','cam-source',record.ref.name + ' · ' + record.ref.chat));
     const content = element('p','cam-excerpt');
     const match = keyword && !/^#?\d+$/.test(keyword) ? record.text.toLocaleLowerCase().indexOf(keyword.toLocaleLowerCase()) : -1;
-    if (match >= 0) {
-        const start = Math.max(0,match-200);
+    function highlighted(text) {
+        const term = keyword.toLocaleLowerCase();
+        if (!term || /^#?\d+$/.test(term)) { content.textContent = text; return; }
+        const lower = text.toLocaleLowerCase();
+        content.replaceChildren();
+        let offset = 0, index = lower.indexOf(term);
+        while (index !== -1) {
+            content.append(document.createTextNode(text.slice(offset,index)),element('mark','cam-match',text.slice(index,index+keyword.length)));
+            offset = index + keyword.length;
+            index = lower.indexOf(term,offset);
+        }
+        content.append(document.createTextNode(text.slice(offset)));
+    }
+    function showSnippet() {
+      if (match >= 0) {
+        const start = Math.max(0,match-35);
         const end = Math.min(record.text.length,match+keyword.length+700);
-        content.append((start?'…':'')+record.text.slice(start,match),
-            element('mark','cam-match',record.text.slice(match,match+keyword.length)),
-            record.text.slice(match+keyword.length,end)+(end<record.text.length?'…':''));
-    } else content.textContent=record.text;
+        highlighted((start?'…':'')+record.text.slice(start,end)+(end<record.text.length?'…':''));
+      } else highlighted(record.text);
+    }
+    showSnippet();
     const controls = element('div','cam-row-actions');
     const signal = activeOperation?.signal;
     const jump = button('跳转', async () => {
@@ -299,6 +338,7 @@ function rowFor(record, {global = false, favorite = false, keyword = '', onRemov
     const expand = button('展开',async () => {
         if (expand.dataset.open === 'true') {
             content.classList.remove('cam-expanded');
+            showSnippet();
             expand.dataset.open = 'false';
             expand.textContent = '展开';
             return;
@@ -308,7 +348,7 @@ function rowFor(record, {global = false, favorite = false, keyword = '', onRemov
             const messages = await loadChat(record.ref,signal);
             const floor = resolveFloor(record,messages);
             if (floor < 0) throw new Error('无法找到原楼层');
-            content.textContent = messages[floor].mes || '';
+            highlighted(messages[floor].mes || '');
             content.classList.add('cam-expanded');
             expand.dataset.open = 'true';
             expand.textContent = '收起';
@@ -571,3 +611,4 @@ function init() {
     scheduleCrowns();
 }
 init();
+

@@ -281,3 +281,17 @@
 .cam-story-fullscreen .cam-story-quiz { bottom:12%; }
 .cam-story-fullscreen::backdrop { background:#17131b!important; }
 
+.cam-deck { display:flex; flex-direction:column; align-items:center; gap:10px; }
+.cam-story-frame { position:relative; width:min(100%,400px); aspect-ratio:9/16; overflow:hidden; border-radius:12px; background:#26182c; }
+.cam-story-frame .cam-recap-canvas { width:100%; height:100%; object-fit:contain; border-radius:0; }
+.cam-story-frame .cam-story-launch { top:12px; right:12px; }
+.cam-story-frame > .cam-button[aria-label="下载分享图片"] { top:12px; right:56px; }
+.cam-story-frame .cam-story-quiz { position:absolute; left:50%; bottom:12%; transform:translateX(-50%); width:80%; }
+.cam-story-frame .cam-story-close { position:absolute; top:12px; right:12px; }
+.cam-story-fullscreen .cam-story-frame { position:static; display:contents; }
+.cam-story-fullscreen .cam-recap-canvas { width:min(100vw,56.25dvh)!important; height:auto!important; }
+.cam-story-fullscreen .cam-story-quiz { width:min(320px,80vw); }
+.cam-story-fullscreen .cam-story-launch { display:none; }
+.cam-story-fullscreen > .cam-recap-nav { order:-1; }
+.cam-story-fullscreen .cam-story-close { position:fixed; }
+

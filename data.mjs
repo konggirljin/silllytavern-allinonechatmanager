@@ -47,7 +47,9 @@ export function findFloors(ref, messages, query) {
     const numeric = /^#?\d+$/.test(term) ? Number(term.replace('#', '')) : null;
     return messages.flatMap((message, floor) => {
         if (numeric !== null ? floor !== numeric : !textOf(message).toLocaleLowerCase().includes(term.toLocaleLowerCase())) return [];
-        return [floorRecord(ref, message, floor)];
+        const record = floorRecord(ref, message, floor);
+        const previous = floor > 0 && messages[floor-1] ? floorRecord(ref,messages[floor-1],floor-1) : null;
+        return [{...record,previous}];
     });
 }
 

@@ -186,7 +186,7 @@ async function jumpTo(record, signal) {
         row = document.querySelector(selector);
     }
     if (!row || !currentMatches(ref)) throw new Error('无法显示目标楼层');
-    if (dialog.open) dialog.close();
+    setMinimized(true);
     row.scrollIntoView({block:'center',behavior:'smooth'});
     row.classList.add('cam-highlight');
     setTimeout(() => row.classList.remove('cam-highlight'),1800);
@@ -206,6 +206,43 @@ let activeOperation = null;
 let savedRole = null;
 let queryValue = '';
 let searchScope = 'current';
+let minimized = false;
+const minimize = button('−',() => setMinimized(!minimized),'cam-minimize');
+function setMinimized(value) {
+    minimized = value;
+    dialog.classList.toggle('cam-minimized',value);
+    minimize.textContent = value ? '□' : '−';
+    minimize.title = value ? '还原窗口' : '最小化窗口';
+    minimize.setAttribute('aria-label',minimize.title);
+    minimize.setAttribute('aria-expanded',String(!value));
+}
+setMinimized(false);
+let drag = null;
+header.addEventListener('pointerdown',event => {
+    if (event.button !== 0 || event.target.closest('button')) return;
+    const rect = dialog.getBoundingClientRect();
+    drag = {id:event.pointerId,x:event.clientX,y:event.clientY,left:rect.left,top:rect.top};
+    header.setPointerCapture(event.pointerId);
+    event.preventDefault();
+});
+header.addEventListener('pointermove',event => {
+    if (!drag || event.pointerId !== drag.id) return;
+    const width = dialog.offsetWidth, height = dialog.offsetHeight;
+    const left = Math.max(0,Math.min(window.innerWidth-width,drag.left+event.clientX-drag.x));
+    const top = Math.max(0,Math.min(window.innerHeight-height,drag.top+event.clientY-drag.y));
+    dialog.style.left = left+'px';
+    dialog.style.top = top+'px';
+    dialog.style.right = 'auto';
+    dialog.style.bottom = 'auto';
+    dialog.style.margin = '0';
+});
+header.addEventListener('pointerup',event => { if (drag?.id === event.pointerId) drag = null; });
+header.addEventListener('pointercancel',() => { drag = null; });
+window.addEventListener('resize',() => {
+    if (!dialog.open || !dialog.style.left) return;
+    dialog.style.left = Math.max(0,Math.min(parseFloat(dialog.style.left),window.innerWidth-dialog.offsetWidth))+'px';
+    dialog.style.top = Math.max(0,Math.min(parseFloat(dialog.style.top),window.innerHeight-dialog.offsetHeight))+'px';
+});
 function beginView(name, title) {
     activeOperation?.abort();
     activeOperation = new AbortController();
@@ -214,7 +251,7 @@ function beginView(name, title) {
     status.textContent = '';
     body.replaceChildren();
     if (name !== 'search') toolbar.append(button('返回',showSearch));
-    toolbar.append(button('×',() => dialog.close(),'cam-close'));
+    toolbar.append(minimize,button('×',() => dialog.close(),'cam-close'));
     return activeOperation.signal;
 }
 function notice(text) { status.textContent = text; }
@@ -222,8 +259,11 @@ function presentError(error, signal) {
     if (!signal?.aborted) notice(error.message || '操作失败');
 }
 function openManager() {
-    showSearch();
-    if (!dialog.open) dialog.showModal();
+    if (!dialog.open) {
+        showSearch();
+        dialog.show();
+    }
+    setMinimized(false);
 }
 dialog.addEventListener('close', () => activeOperation?.abort());
 function rowFor(record, {global = false, favorite = false, keyword = '', onRemove} = {}) {
@@ -398,6 +438,7 @@ function showExport() {
     const contentOnly=checkbox('优先提取 <content> 正文（没有标签时保留原文）',false);
     const hidden=checkbox('包含隐藏楼层',true), floor=checkbox('保留楼层编号',true), name=checkbox('保留角色名',true), date=checkbox('保留时间',false);
     body.append(button('下载 TXT',() => {
+        if (!currentMatches(ref)) {notice('当前聊天已切换，请返回并重新打开导出');return;}
         const a=Number(start.value),b=Number(end.value);
         if (!start.value || !end.value || !Number.isInteger(a)||!Number.isInteger(b)||a<0||b<a||b>=messages.length) {notice('请输入有效楼层范围');return;}
         const selectedTags=tags.value.split(/[,，\s]+/).map(tag=>tag.replace(/[<>/]/g,'')).filter(Boolean);

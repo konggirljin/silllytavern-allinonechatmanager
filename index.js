@@ -722,14 +722,6 @@ function showStats() {
     async function* scan() {
         for await (const archive of allArchives(signal,()=>failed++,selectedOwner)) {
             notice('正在统计 '+(++count)+' 个聊天');
-            if (count === 1 && archive.messages.length) {
-                const preview = await calculateStats([archive],new Date(),parseDate);
-                if (!signal.aborted && preview.floors) {
-                    progress.remove();
-                    renderRecap(body,preview,{element,button,download,numberFormat,avatarFor,photoFor:recapPhotoFor,selectedOwner});
-                    notice('正在统计其他聊天，当前显示已读取的聊天');
-                }
-            }
             yield archive;
         }
     }

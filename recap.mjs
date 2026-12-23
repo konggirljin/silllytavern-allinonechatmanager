@@ -279,6 +279,7 @@ export function renderRecap(container, report, ui) {
     }
     const layout=element('div','cam-recap-layout');
     const deck=element('div','cam-deck');
+    const frame=element('div','cam-story-frame');
     const canvas=element('canvas','cam-recap-canvas');
     canvas.width=WIDTH;canvas.height=HEIGHT;canvas.setAttribute('role','img');
     const navigation=element('div','cam-recap-nav');
@@ -354,7 +355,8 @@ export function renderRecap(container, report, ui) {
         startX=null;
         if (Math.abs(distance)>60) { event.preventDefault(); distance>0?previous.click():next.click(); }
     });
-    deck.append(launch,closeStory,navigation,canvas,quiz,save);
+    frame.append(canvas,launch,save,quiz,closeStory);
+    deck.append(navigation,frame);
     const photoKey=(ref,full)=>JSON.stringify([ref?.kind,ref?.owner,Boolean(full)]);
     function getPhoto(ref,full) { return portraits.get(photoKey(ref,full)); }
     function drawCurrent() { drawCard(canvas,slides[index],getPhoto); }

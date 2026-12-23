@@ -17,6 +17,12 @@ const settings = () => {
         store[ID].tagDefaultsUpdated = true;
         context().saveSettingsDebounced();
     }
+    if (!store[ID].mediaTagDefaultsUpdated) {
+        const existing = new Set(store[ID].tags.split(/[,，\s]+/).map(tag => tag.toLowerCase()));
+        store[ID].tags = [store[ID].tags,...['image','tl','i-tts','tts'].filter(tag => !existing.has(tag))].filter(Boolean).join(', ');
+        store[ID].mediaTagDefaultsUpdated = true;
+        context().saveSettingsDebounced();
+    }
     return store[ID];
 };
 const favorites = () => settings().favorites;
@@ -64,15 +70,16 @@ async function loadChat(ref, signal) {
         : await post('/api/chats/get',{avatar_url:ref.owner,file_name:ref.chat},signal);
     return normalizeArchive(data);
 }
-async function* allArchives(signal, onFailure) {
+async function* allArchives(signal, onFailure, selectedOwner = null) {
     const snapshot = context();
     const refs = new Map();
     const active = currentRef();
-    if (active) {
+    if (active && (!selectedOwner || roleKey(active) === selectedOwner)) {
         refs.set(chatKey(active), active);
         yield {ref:active,messages:context().chat.slice()};
     }
     for (const char of snapshot.characters.filter(c => c?.avatar && c.avatar !== 'none')) {
+        if (selectedOwner && JSON.stringify(['character',String(char.avatar)]) !== selectedOwner) continue;
         signal.throwIfAborted();
         try {
             const chats = await post('/api/characters/chats',{avatar_url:char.avatar},signal);
@@ -85,6 +92,7 @@ async function* allArchives(signal, onFailure) {
         } catch (error) { if (signal.aborted) throw error; onFailure(); }
     }
     for (const group of snapshot.groups ?? []) {
+        if (selectedOwner && JSON.stringify(['group',String(group.id)]) !== selectedOwner) continue;
         for (const chat of new Set([...(group.chats ?? []),group.chat_id].filter(Boolean))) {
             const ref = ownerRef('group',group.id,group.name,chat);
             refs.set(chatKey(ref),ref);
@@ -398,8 +406,36 @@ function showExport() {
         download(new Blob(['\ufeff',text],{type:'text/plain;charset=utf-8'}),ref.name+'-'+ref.chat+'.txt');
     },'cam-primary'));
 }
-async function showStats() {
+function showStats() {
     const signal=beginView('stats','聊天回顾');
+    const scope=element('select','cam-input');
+    for (const [value,label] of [['global','全局'],['character','指定角色']]) {
+        const option=element('option','',label); option.value=value; scope.append(option);
+    }
+    const character=element('select','cam-input');
+    character.setAttribute('aria-label','选择角色');
+    const ctx=context();
+    const chars=ctx.characters.filter(item=>item?.avatar && item.avatar !== 'none').slice().sort((a,b)=>{
+        const recent=value => typeof value === 'number' ? value : (Date.parse(value) || 0);
+        return recent(b.date_last_chat)-recent(a.date_last_chat);
+    });
+    for (const item of chars) {
+        const option=element('option','',item.name);
+        option.value=JSON.stringify(['character',String(item.avatar)]); character.append(option);
+    }
+    const current=currentRef();
+    if (current?.kind==='character') character.value=roleKey(current);
+    character.hidden=true;
+    scope.addEventListener('change',()=>{character.hidden=scope.value!=='character';});
+    const start=button('开始统计',()=>runStats(scope.value==='character' ? character.value : null),'cam-primary');
+    body.append(element('p','','选择统计范围'),scope,character,start);
+    if (!chars.length) character.append(element('option','','没有可用角色'));
+    async function runStats(selectedOwner) {
+    if (scope.value==='character' && !selectedOwner) { notice('请选择角色'); return; }
+    activeOperation?.abort();
+    activeOperation=new AbortController();
+    const signal=activeOperation.signal;
+    body.replaceChildren();
     let failed=0,count=0;
     notice('正在读取聊天记录…');
     const progress = element('p','cam-empty','正在准备统计，请稍候…');
@@ -413,13 +449,13 @@ async function showStats() {
         }
     };
     async function* scan() {
-        for await (const archive of allArchives(signal,()=>failed++)) {
+        for await (const archive of allArchives(signal,()=>failed++,selectedOwner)) {
             notice('正在统计 '+(++count)+' 个聊天');
             if (count === 1 && archive.messages.length) {
                 const preview = await calculateStats([archive],new Date(),parseDate);
                 if (!signal.aborted && preview.floors) {
                     progress.remove();
-                    renderRecap(body,preview,{element,button,download,numberFormat,avatarFor});
+                    renderRecap(body,preview,{element,button,download,numberFormat,avatarFor,selectedOwner});
                     notice('正在统计其他聊天，当前显示已读取的聊天');
                 }
             }
@@ -432,8 +468,9 @@ async function showStats() {
         notice(failed?failed+' 个存档读取失败，统计为已读取存档的数据':'');
         body.replaceChildren();
         if (!report.floors) {body.append(element('p','cam-empty','还没有可统计的聊天'));return;}
-        renderRecap(body,report,{element,button,download,numberFormat,avatarFor});
+        renderRecap(body,report,{element,button,download,numberFormat,avatarFor,selectedOwner});
     } catch (error) { progress.remove(); presentError(error,signal); }
+    }
 }
 let scheduled=false;
 function scheduleCrowns() {

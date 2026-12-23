@@ -4,20 +4,23 @@
     --cam-border: var(--SmartThemeBorderColor, #666);
     --cam-accent: var(--SmartThemeQuoteColor, #a7c6a4);
     position: fixed;
-    z-index: 3000;
+    inset: 0;
+    z-index: 4500;
     margin: auto;
+    height: fit-content;
     width: min(880px, calc(100vw - 24px));
     max-width: none;
     max-height: min(88vh, 900px);
     color: var(--cam-text);
     background: var(--cam-bg);
-    backdrop-filter: blur(24px);
     border: 1px solid var(--cam-border);
     border-radius: 14px;
     padding: 0;
+    overflow: hidden;
     box-shadow: 0 16px 60px #0005;
 }
-.cam-dialog[open] { display: flex; flex-direction: column; }
+.cam-dialog:not([hidden]) { display: flex; flex-direction: column; }
+.cam-dialog[hidden] { display: none !important; }
 .cam-dialog.cam-minimized { width: min(320px, calc(100vw - 16px)); }
 .cam-dialog.cam-minimized .cam-body, .cam-dialog.cam-minimized .cam-status { display: none; }
 .cam-dialog.cam-minimized .cam-toolbar > :not(.cam-minimize):not(.cam-close) { display: none; }
@@ -77,6 +80,24 @@
 .cam-rank-track { height: 5px; margin: 8px 0 0 28px; border-radius: 6px; background: #8882; overflow: hidden; }
 .cam-rank-bar { height: 100%; border-radius: 6px; background: var(--cam-accent); }
 .cam-dialog button:focus-visible, .cam-input:focus-visible { outline: 2px solid var(--cam-accent); outline-offset: 2px; }
+#cam-settings-entry { min-width: 0; width: 100%; }
+#cam-settings-entry .cam-settings-actions {
+    display: grid;
+    grid-template-columns: repeat(auto-fit,minmax(min(100%, 116px),1fr));
+    gap: 6px;
+    padding: 8px 0;
+}
+#cam-settings-entry .cam-settings-actions .menu_button {
+    width: 100%;
+    min-width: 0;
+    margin: 0;
+    font-family: inherit;
+    font-size: 0.9em;
+    line-height: 1.4;
+    white-space: normal;
+    writing-mode: horizontal-tb;
+    overflow-wrap: anywhere;
+}
 @media(max-width: 600px) {
     .cam-dialog { width: calc(100vw - 16px); max-height: 65vh; inset: auto 8px 8px; margin: 0; }
     .cam-header, .cam-body { padding: 12px; }

@@ -202,3 +202,7 @@
     .cam-dialog { inset: 0; margin: auto; max-height: calc(100dvh - 48px); }
     .cam-reader { max-height: calc(100dvh - 48px); }
 }
+
+.cam-reader-header { cursor: grab; touch-action: none; user-select: none; }
+.cam-result-crown { font-size: 20px; color: #9b702c; }
+.cam-result-crown[aria-pressed="true"] { background: #f9edd4; border-color: #ebd4a3; }

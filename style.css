@@ -295,3 +295,13 @@
 .cam-story-fullscreen > .cam-recap-nav { order:-1; }
 .cam-story-fullscreen .cam-story-close { position:fixed; }
 
+.cam-story-fullscreen .cam-story-frame > .cam-button[aria-label="下载分享图片"] {
+    position:fixed!important; z-index:6; top:calc(env(safe-area-inset-top) + 22px)!important;
+    right:max(14px, calc((100vw - 56.25dvh) / 2 + 14px))!important;
+    width:38px; height:38px; min-height:38px; padding:0; border:0; border-radius:50%;
+    background:#24162dcc; color:white; font-size:20px;
+}
+.cam-story-fullscreen .cam-slide-enter { animation:cam-slide-reveal .38s ease-out both; }
+@keyframes cam-slide-reveal { from { opacity:.3; transform:translateY(10px) scale(.985); } to { opacity:1; transform:translateY(0) scale(1); } }
+@media (prefers-reduced-motion:reduce) { .cam-story-fullscreen .cam-slide-enter { animation:none; } }
+

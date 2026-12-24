@@ -285,6 +285,7 @@ export function renderRecap(container, report, ui) {
     const navigation=element('div','cam-recap-nav');
     const progress=element('div','cam-recap-progress');
     let index=0;
+    let animatedIndex=-1;
     let guessed=false;
     let quizAnswer=null;
     let storyHistory=false;
@@ -404,6 +405,12 @@ export function renderRecap(container, report, ui) {
         if (slide.layout==='portrait') loadPhoto(slide.ref,true);
         if (slide.entries) for (const entry of slide.entries) loadPhoto(entry.ref);
         drawCurrent();
+        if (animatedIndex !== index) {
+            animatedIndex=index;
+            canvas.classList.remove('cam-slide-enter');
+            void canvas.offsetWidth;
+            canvas.classList.add('cam-slide-enter');
+        }
         previous.disabled=index===0;next.disabled=index===slides.length-1;
         progress.replaceChildren(...slides.map((slide,position)=>{
             const tab=button('',()=>{index=position;update();},'cam-recap-step'+(position===index?' active':''));

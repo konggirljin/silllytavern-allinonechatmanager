@@ -372,6 +372,7 @@ function closeReader() {
     reader.style.removeProperty('display');
 }
 window.addEventListener('popstate',()=>{
+    if (dialog.querySelector('.cam-story-fullscreen')) return;
     if (readerHistory && !reader.hidden) { readerHistory=false; closeReader(); return; }
     if (managerHistory && !dialog.hidden) {
         if (history.state?.camManagerView && history.state.camManagerView!=='search') { restoringManagerView=true; showSearch(); restoringManagerView=false; return; }
@@ -913,4 +914,3 @@ function init() {
     scheduleCrowns();
 }
 init();
-

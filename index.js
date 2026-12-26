@@ -265,36 +265,56 @@ function setMinimized(value) {
     minimize.setAttribute('aria-expanded',String(!value));
 }
 setMinimized(false);
-let drag = null;
-header.addEventListener('pointerdown',event => {
-    if (event.button !== 0 || event.target.closest('button')) return;
-    const rect = dialog.getBoundingClientRect();
-    drag = {id:event.pointerId,x:event.clientX,y:event.clientY,left:rect.left,top:rect.top};
-    header.setPointerCapture(event.pointerId);
-    event.preventDefault();
-});
-header.addEventListener('pointermove',event => {
-    if (!drag || event.pointerId !== drag.id) return;
-    const width = dialog.offsetWidth, height = dialog.offsetHeight;
-    const left = Math.max(0,Math.min(window.innerWidth-width,drag.left+event.clientX-drag.x));
-    const top = Math.max(0,Math.min(window.innerHeight-height,drag.top+event.clientY-drag.y));
-    dialog.style.left = left+'px';
-    dialog.style.top = top+'px';
-    dialog.style.right = 'auto';
-    dialog.style.bottom = 'auto';
-    dialog.style.margin = '0';
-});
-header.addEventListener('pointerup',event => { if (drag?.id === event.pointerId) drag = null; });
-header.addEventListener('pointercancel',() => { drag = null; });
-window.addEventListener('resize',() => {
-    if (dialog.hidden || !dialog.style.left) return;
-    dialog.style.left = Math.max(0,Math.min(parseFloat(dialog.style.left),window.innerWidth-dialog.offsetWidth))+'px';
-    dialog.style.top = Math.max(0,Math.min(parseFloat(dialog.style.top),window.innerHeight-dialog.offsetHeight))+'px';
-});
+function enableWindowDrag(panel, handle) {
+    const grip=element('div','cam-resize-grip');
+    grip.title='拖动调整窗口大小，双击恢复默认大小';
+    panel.append(grip);
+    function position(x,y) {
+        panel.style.left=Math.max(0,Math.min(x,innerWidth-panel.offsetWidth))+'px';
+        panel.style.top=Math.max(0,Math.min(y,innerHeight-panel.offsetHeight))+'px';
+        panel.style.right='auto';
+        panel.style.bottom='auto';
+        panel.style.margin='0';
+    }
+    function clampPosition() {
+        if (panel.hidden || !panel.style.left) return;
+        position(parseFloat(panel.style.left),parseFloat(panel.style.top));
+    }
+    if (typeof ResizeObserver==='function') new ResizeObserver(clampPosition).observe(panel);
+    window.addEventListener('resize',clampPosition);
+    grip.addEventListener('dblclick',()=>{
+        for (const prop of ['width','height','left','top','right','bottom','margin']) panel.style.removeProperty(prop);
+    });
+    let drag=null;
+    for (const target of [handle,grip]) {
+        target.addEventListener('pointerdown',event=>{
+            if (event.button!==0 || event.target.closest('button') || drag) return;
+            drag={id:event.pointerId,x:event.clientX,y:event.clientY,rect:panel.getBoundingClientRect()};
+            target.setPointerCapture(event.pointerId);
+            event.preventDefault();
+        });
+        target.addEventListener('pointermove',event=>{
+            if (event.pointerId!==drag?.id) return;
+            const {left,top,width,height}=drag.rect;
+            const dx=event.clientX-drag.x, dy=event.clientY-drag.y;
+            if (target===grip) {
+                panel.style.width=Math.max(0,Math.min(innerWidth-left,width+dx))+'px';
+                panel.style.height=Math.max(0,Math.min(innerHeight-top,height+dy))+'px';
+                position(left,top);
+            } else position(left+dx,top+dy);
+        });
+        target.addEventListener('lostpointercapture',event=>{
+            if (drag?.id===event.pointerId) drag=null;
+        });
+    }
+    return grip;
+}
+enableWindowDrag(dialog,header);
 function beginView(name, title) {
     activeOperation?.abort();
     if (!dialog.hidden && managerHistory && !restoringManagerView) history.pushState({...history.state,camManagerView:name},'');
     activeOperation = new AbortController();
+    dialog.classList.toggle('cam-stats-view',name==='stats');
     heading.textContent = title;
     toolbar.replaceChildren();
     status.textContent = '';
@@ -361,6 +381,8 @@ reader.setAttribute('role','dialog');
 reader.setAttribute('aria-modal','false');
 reader.setAttribute('aria-labelledby','cam-reader-title');
 document.body.append(reader);
+const readerHeader=element('header','cam-reader-header');
+const readerGrip=enableWindowDrag(reader,readerHeader);
 let readerOperation = null;
 let readerHistory = false;
 function closeReader() {
@@ -396,7 +418,7 @@ async function openReader(record,{keyword='',favorite=false}={}) {
     const signal=controller.signal;
     history.pushState({...history.state,camReader:true},'');
     readerHistory=true;
-    const header=element('header','cam-reader-header');
+    const header=readerHeader;
     const heading=element('h2','cam-heading',favoriteTitle(record));
     heading.id='cam-reader-title';
     const metadata=element('div','cam-reader-source',floorTitle(record)+' · '+archiveTitle(record));
@@ -418,27 +440,12 @@ async function openReader(record,{keyword='',favorite=false}={}) {
         },'cam-reader-remove');
         actions.prepend(remove);
     }
-    header.append(labels,actions);
-    let readerDrag = null;
-    header.addEventListener('pointerdown', event => {
-        if (event.button !== 0 || event.target.closest('button')) return;
-        const rect = reader.getBoundingClientRect();
-        readerDrag = {id:event.pointerId,x:event.clientX,y:event.clientY,left:rect.left,top:rect.top};
-        header.setPointerCapture(event.pointerId);
-    });
-    header.addEventListener('pointermove', event => {
-        if (!readerDrag || event.pointerId !== readerDrag.id) return;
-        reader.style.left = Math.max(0,Math.min(innerWidth-reader.offsetWidth,readerDrag.left+event.clientX-readerDrag.x))+'px';
-        reader.style.top = Math.max(0,Math.min(innerHeight-reader.offsetHeight,readerDrag.top+event.clientY-readerDrag.y))+'px';
-        reader.style.right='auto'; reader.style.bottom='auto'; reader.style.margin='0';
-    });
-    header.addEventListener('pointerup',()=>{readerDrag=null;});
-    header.addEventListener('pointercancel',()=>{readerDrag=null;});
+    header.replaceChildren(labels,actions);
     reader.style.left=''; reader.style.top=''; reader.style.right=''; reader.style.bottom=''; reader.style.margin='';
     const feedback=element('div','cam-reader-feedback');
     feedback.setAttribute('role','status');
     const content=element('div','cam-reader-body');
-    reader.replaceChildren(header,feedback,content);
+    reader.replaceChildren(header,feedback,content,readerGrip);
     reader.hidden=false;
     reader.style.setProperty('display','flex','important');
     if (typeof reader.showPopover==='function') {

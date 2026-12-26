@@ -296,7 +296,56 @@ export function renderRecap(container, report, ui) {
     const next=button('›',()=>{if (slides[index].quiz && !guessed) return; index=Math.min(slides.length-1,index+1);update();});
     next.setAttribute('aria-label','下一页');
     navigation.append(previous,progress,next);
-    const save=button('⇩',()=>{
+    const controls=element('div','cam-story-tools');
+    function iconButton(label, icon, action) {
+        const control=button('',action,'cam-story-tool');
+        control.title=label;
+        control.setAttribute('aria-label',label);
+        const glyph=element('i','fa-solid fa-'+icon);
+        glyph.setAttribute('aria-hidden','true');
+        control.append(glyph);
+        return control;
+    }
+    let player=null;
+    let muted=false;
+    function showMuteState() {
+        const label=muted?'开启音乐':'静音';
+        mute.title=label;
+        mute.setAttribute('aria-label',label);
+        mute.setAttribute('aria-pressed',String(muted));
+        mute.firstElementChild.className=muted?'fa-solid fa-volume-xmark':'fa-solid fa-volume-high';
+    }
+    function stopMusic() {
+        const audio=player;
+        player=null;
+        if (!audio) return;
+        audio.pause();
+        audio.removeAttribute('src');
+        audio.load();
+    }
+    function playMusic() {
+        if (muted || !deck.classList.contains('cam-story-fullscreen') || ui.signal?.aborted) return;
+        if (!player) {
+            player=new Audio('https://771553.xyz/file/studio/lzXOvLU341U9GGxF.mp3');
+            player.loop=true;
+        }
+        const audio=player;
+        audio.play().catch(error=>{
+            if (player!==audio || muted || error.name==='AbortError') return;
+            stopMusic();
+            muted=true;
+            showMuteState();
+            globalThis.toastr?.info?.('音乐加载失败，点按音量图标重试');
+        });
+    }
+    const mute=iconButton('静音','volume-high',()=>{
+        muted=!muted;
+        if (muted) player?.pause();
+        else playMusic();
+        showMuteState();
+    });
+    showMuteState();
+    const save=iconButton('下载分享图片','download',()=>{
         const page=index+1;
         try {
             canvas.toBlob(blob=>{
@@ -306,8 +355,6 @@ export function renderRecap(container, report, ui) {
             globalThis.toastr?.error?.('无法保存分享图');
         }
     });
-    save.setAttribute('aria-label','下载分享图片');
-    save.title='下载分享图片';
     const launch=button('⛶',()=>{
         index=0; guessed=false; quizAnswer=null; update();
         history.pushState({...history.state,camRecap:true},'');
@@ -317,24 +364,30 @@ export function renderRecap(container, report, ui) {
             deck.setAttribute('popover','manual');
             deck.showPopover();
         }
-        closeStory.hidden=false;
+        playMusic();
         canvas.focus();
     },'cam-primary cam-story-launch');
     launch.setAttribute('aria-label','全屏查看回顾');
     launch.title='全屏查看回顾';
-    const closeStory=button('×',()=>{
-        if (deck.matches(':popover-open')) deck.hidePopover();
+    function leaveStory() {
+        stopMusic();
+        if (deck.hasAttribute('popover') && deck.matches(':popover-open')) deck.hidePopover();
         deck.removeAttribute('popover');
         deck.classList.remove('cam-story-fullscreen');
-        closeStory.hidden=true;
+        launch.focus({preventScroll:true});
         if (storyHistory && history.state?.camRecap) { storyHistory=false; history.back(); }
         else storyHistory=false;
-    },'cam-story-close');
+    }
+    const closeStory=iconButton('退出全屏回顾','xmark',leaveStory);
+    ui.signal?.addEventListener('abort',stopMusic,{once:true});
+    window.addEventListener('pagehide',stopMusic,{signal:ui.signal});
+    deck.addEventListener('beforetoggle',event=>{
+        if (event.newState==='closed') stopMusic();
+    });
     window.addEventListener('popstate',()=>{
         if (storyHistory && deck.classList.contains('cam-story-fullscreen')) { storyHistory=false; closeStory.click(); }
     },{signal:ui.signal});
-    closeStory.hidden=true;
-    closeStory.setAttribute('aria-label','关闭回顾');
+
     canvas.tabIndex=0;
     canvas.addEventListener('click',event=>{
         if (!deck.classList.contains('cam-story-fullscreen')) return;
@@ -343,8 +396,8 @@ export function renderRecap(container, report, ui) {
         index=Math.max(0,Math.min(slides.length-1,index+(event.clientX<bounds.left+bounds.width/2?-1:1)));
         update();
     });
-    canvas.addEventListener('keydown',event=>{
-        if (event.key==='Escape') closeStory.click();
+    deck.addEventListener('keydown',event=>{
+        if (event.key==='Escape' && deck.classList.contains('cam-story-fullscreen')) closeStory.click();
         if (event.key==='ArrowLeft') previous.click();
         if (event.key==='ArrowRight') next.click();
     });
@@ -356,7 +409,8 @@ export function renderRecap(container, report, ui) {
         startX=null;
         if (Math.abs(distance)>60) { event.preventDefault(); distance>0?previous.click():next.click(); }
     });
-    frame.append(canvas,launch,save,quiz,closeStory);
+    controls.append(mute,save,closeStory);
+    frame.append(canvas,launch,controls,quiz);
     deck.append(navigation,frame);
     const photoKey=(ref,full)=>JSON.stringify([ref?.kind,ref?.owner,Boolean(full)]);
     function getPhoto(ref,full) { return portraits.get(photoKey(ref,full)); }
@@ -450,4 +504,3 @@ export function renderRecap(container, report, ui) {
     if (!selectedOwner) layout.append(rankings);
     container.append(totals,layout);
 }
-
